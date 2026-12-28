@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readMessage, isAttachment, MAX_PART_LENGTH } from "../../src/background/body-text.js";
+import { readMessage, isAttachment, isEncrypted, MAX_PART_LENGTH } from "../../src/background/body-text.js";
 import { fakeApi, folder, header } from "../fakes/thunderbird.js";
 
 const inbox = folder("INBOX");
@@ -64,4 +64,28 @@ test("isAttachment: marked or named files, but not parts embedded by Content-ID"
 test("cuts huge text parts before working on them", async () => {
   const text = await textOf([{ contentType: "text/plain", content: "word ".repeat(MAX_PART_LENGTH) }]);
   assert.ok(text.length <= MAX_PART_LENGTH);
+});
+
+test("encrypted messages are never decrypted and yield no text", async () => {
+  const message = await read({ encrypted: true, body: "the secret plan", attachments: ["plan.pdf"] });
+  assert.deepEqual(message, { text: "", attachments: [], encrypted: true });
+});
+
+test("isEncrypted: Thunderbird's decryption status, encrypted MIME types, or an inline PGP block", () => {
+  assert.equal(isEncrypted({ contentType: "text/plain", body: "hi", decryptionStatus: "none" }), false);
+  assert.equal(isEncrypted({ contentType: "text/plain", body: "hi" }), false);
+  assert.equal(isEncrypted({ contentType: "text/plain", body: "hi", decryptionStatus: "success" }), true);
+  assert.equal(isEncrypted({ contentType: "multipart/mixed", decryptionStatus: "fail", parts: [] }), true);
+  assert.equal(
+    isEncrypted({ contentType: 'multipart/encrypted; protocol="application/pgp-encrypted"', parts: [] }),
+    true,
+  );
+  assert.equal(isEncrypted({ contentType: "application/pkcs7-mime; smime-type=enveloped-data" }), true);
+  assert.equal(
+    isEncrypted({
+      contentType: "multipart/alternative",
+      parts: [{ contentType: "text/plain", body: "-----BEGIN PGP MESSAGE-----\nhQEMA" }],
+    }),
+    true,
+  );
 });

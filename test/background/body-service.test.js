@@ -182,3 +182,15 @@ test("messages with only their headers downloaded are not read", async () => {
   assert.deepEqual(env.api.textRequests, [2]);
   assert.deepEqual(env.bodies.status(), { state: "ready", done: 1, total: 1 });
 });
+
+test("the text of encrypted messages is never stored: neither its words nor the text", async () => {
+  const env = await setup({
+    mail: [header(1, inbox, { encrypted: true, body: "the secret plan" }), header(2, inbox, { body: "lunch plan" })],
+  });
+  const stored = env.store.bodies.get("1@example.com");
+  assert.deepEqual(stored.tokens, []);
+  assert.equal(stored.text, "");
+  assert.deepEqual(find(env, "secret"), []);
+  assert.deepEqual(find(env, "plan"), [2]);
+  assert.deepEqual(env.bodies.status(), { state: "ready", done: 2, total: 2 });
+});

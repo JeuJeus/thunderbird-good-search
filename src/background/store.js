@@ -9,7 +9,9 @@
 // only for snippets). Rows stored before attachments were recorded lack them.
 
 const DB_NAME = "good-search";
-const DB_VERSION = 2;
+// Version 3 drops the texts stored before: they may hold the decrypted text of
+// encrypted mail. They are read again, without decrypting (body-text.js).
+const DB_VERSION = 3;
 const RECORDS = "records";
 const META = "meta";
 const BODY_TOKENS = "bodyTokens";
@@ -24,8 +26,11 @@ const promised = (request) =>
 
 const openDatabase = (indexedDB) => {
   const request = indexedDB.open(DB_NAME, DB_VERSION);
-  request.onupgradeneeded = () => {
+  request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
+    if (oldVersion < 3) {
+      for (const name of [BODY_TOKENS, BODY_TEXTS]) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
+    }
     if (!db.objectStoreNames.contains(RECORDS)) db.createObjectStore(RECORDS, { keyPath: "id" });
     if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
     if (!db.objectStoreNames.contains(BODY_TOKENS)) db.createObjectStore(BODY_TOKENS, { keyPath: "key" });

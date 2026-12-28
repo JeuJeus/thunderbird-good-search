@@ -2,6 +2,10 @@
 //
 // Reads a message once, with messages.getFull, for both its text and the names
 // of its attachments: one parse per message, however much is taken from it.
+//
+// Encrypted mail (OpenPGP, S/MIME) is never decrypted: its text must not end up
+// stored in clear. getFull decrypts by default, so it is asked not to, and a
+// message that still looks encrypted yields no text at all.
 
 const PLAIN = "text/plain";
 const CONVERTIBLE = new Set(["text/html", "text/enriched", "text/richtext"]);
@@ -12,6 +16,16 @@ const CONVERTIBLE = new Set(["text/html", "text/enriched", "text/richtext"]);
  * (body-service.js), and HTML takes many more characters than the text it shows.
  */
 export const MAX_PART_LENGTH = 200_000;
+
+/** MIME types of encrypted content (PGP/MIME, S/MIME enveloped data). */
+const ENCRYPTED_TYPES = new Set([
+  "multipart/encrypted",
+  "application/pgp-encrypted",
+  "application/pkcs7-mime",
+  "application/x-pkcs7-mime",
+]);
+/** Inline PGP: an encrypted block inside a plain text part. */
+const PGP_ARMOR = "-----BEGIN PGP MESSAGE-----";
 
 const typeOf = (part) => (part.contentType ?? "").split(";")[0].trim().toLowerCase();
 const header = (part, name) => String(part.headers?.[name]?.[0] ?? "").toLowerCase();
@@ -24,6 +38,19 @@ const header = (part, name) => String(part.headers?.[name]?.[0] ?? "").toLowerCa
 export const isAttachment = (part) =>
   header(part, "content-disposition").startsWith("attachment") || (Boolean(part.name) && !header(part, "content-id"));
 
+const someParts = (part, test) => test(part) || (part.parts ?? []).some((child) => someParts(child, test));
+
+/**
+ * Whether a MIME tree (as getFull returns it) is encrypted: Thunderbird says so
+ * on the root part, or a part has an encrypted type or an inline PGP block.
+ */
+export const isEncrypted = (root) =>
+  (root.decryptionStatus ?? "none") !== "none" ||
+  someParts(
+    root,
+    (part) => ENCRYPTED_TYPES.has(typeOf(part)) || (typeof part.body === "string" && part.body.includes(PGP_ARMOR)),
+  );
+
 /** The inline text parts and the attachments of a MIME tree, attachments not descended into. */
 const walk = (part, found = { texts: [], attachments: [] }) => {
   if (isAttachment(part)) found.attachments.push(part.name || "");
@@ -35,10 +62,14 @@ const walk = (part, found = { texts: [], attachments: [] }) => {
 /**
  * The readable text of a message, whitespace collapsed (its plain-text parts,
  * or, if it has none, its HTML parts converted to plain text), and the file
- * names of its attachments ("" for an unnamed one).
+ * names of its attachments ("" for an unnamed one). An encrypted message has
+ * no text and, as they cannot be seen without decrypting it, no attachments:
+ * `{text: "", attachments: [], encrypted: true}`.
  */
 export const readMessage = async (api, messageId) => {
-  const { texts, attachments } = walk(await api.messages.getFull(messageId));
+  const root = await api.messages.getFull(messageId, { decrypt: false });
+  if (isEncrypted(root)) return { text: "", attachments: [], encrypted: true };
+  const { texts, attachments } = walk(root);
   const bodyOf = (part) => part.body.slice(0, MAX_PART_LENGTH);
   const plain = texts.filter((part) => typeOf(part) === PLAIN).map(bodyOf);
   const contents = plain.length
