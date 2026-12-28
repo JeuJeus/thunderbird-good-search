@@ -27,6 +27,12 @@ const createQueue = () => {
 
 const idsOf = (headers) => headers.map((h) => h.id);
 
+const sameValue = (a, b) =>
+  a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
+
+/** Whether `labeled` adds nothing to `record` that it does not have already. */
+const sameLabels = (record, labeled) => Object.keys(labeled).every((key) => sameValue(record[key], labeled[key]));
+
 /**
  * `includes({accountId, folder})` tells whether messages of a folder (path
  * without leading slash) are indexed at all; call refilter() when it changes.
@@ -128,14 +134,29 @@ export const createIndexService = ({
   let loaded;
   const ready = new Promise((resolve) => (loaded = resolve));
 
+  /** Start from scratch: forget what is stored and claim the store for this session. */
+  const reset = async () => {
+    index.remove(index.idsExcept(new Set()));
+    doneFolders = new Set();
+    await store.clear();
+    await session.claim();
+  };
+
+  /**
+   * Load the stored index if it belongs to this session. If the store cannot be
+   * read, start over rather than leave every handler waiting for a load that never ends.
+   */
   const load = () =>
     serially(async () => {
-      if (await session.isCurrent()) {
-        index.upsert((await store.loadAll()).map(label));
-        doneFolders = new Set((await store.getMeta(DONE_FOLDERS)) ?? []);
-      } else {
-        await store.clear();
-        await session.claim();
+      try {
+        if (!(await session.isCurrent())) await reset();
+        else {
+          index.upsert((await store.loadAll()).map(label));
+          doneFolders = new Set((await store.getMeta(DONE_FOLDERS)) ?? []);
+        }
+      } catch (error) {
+        log("[good-search] could not load the stored index, rebuilding it:", error);
+        await reset().catch((resetError) => log("[good-search] could not clear the stored index:", resetError));
       }
       notify();
     });
@@ -198,10 +219,21 @@ export const createIndexService = ({
       await ready;
       await remove(ids);
     },
-    /** Apply a change of `label` to every indexed message. */
+    /**
+     * Apply a change of `label` to the indexed messages it changes. In memory
+     * only: stored records are labeled again when they are loaded.
+     */
     async relabel() {
       await ready;
-      await upsert(index.snapshot().entries.map(({ record }) => record));
+      await serially(() => {
+        const relabeled = index
+          .snapshot()
+          .entries.map(({ record }) => [record, label(record)])
+          .filter(([record, labeled]) => !sameLabels(record, labeled))
+          .map(([, labeled]) => labeled);
+        index.upsert(relabeled);
+        if (relabeled.length) notify();
+      });
     },
     /** Load the stored index; resolves once it is searchable. Crawling goes on in the background. */
     async start() {

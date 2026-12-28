@@ -148,7 +148,43 @@ test("label adds to every record, and relabel applies a change to all of them", 
     service.index.snapshot().entries.map((e) => e.record.account),
     ["Office", "Office"],
   );
-  assert.equal(store.data.get(1).account, "Office");
+  assert.equal(store.data.get(1).account, "Work", "stored records are labeled again on load, not rewritten");
+});
+
+test("relabel leaves records whose labels did not change alone", async () => {
+  const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox)], Work: [header(2, work)] } });
+  let names = { INBOX: "a", Work: "b" };
+  const service = createIndexService({
+    api,
+    store: fakeStore(),
+    session: fakeSession(),
+    label: (r) => ({ ...r, account: names[r.folder] }),
+    log: () => {},
+  });
+  await service.start();
+  await service.idle();
+  const before = service.index.snapshot().entries;
+  names = { INBOX: "a", Work: "c" };
+  await service.relabel();
+  const after = service.index.snapshot().entries;
+  assert.equal(
+    after.find((e) => e.record.id === 1),
+    before.find((e) => e.record.id === 1),
+  );
+  assert.equal(service.index.get(2).account, "c");
+});
+
+test("a store that cannot be read is rebuilt instead of blocking every change", async () => {
+  const store = fakeStore();
+  store.loadAll = async () => {
+    throw new Error("broken");
+  };
+  const { service, api } = setup({ store, session: fakeSession(true) });
+  await service.start();
+  await service.idle();
+  assert.deepEqual(indexedIds(service), [1, 2, 3]);
+  await api.messages.onDeleted.fire(api.paginate([header(3, work)]));
+  assert.deepEqual(indexedIds(service), [1, 2]);
 });
 
 test("forget drops messages from the index and the store", async () => {
