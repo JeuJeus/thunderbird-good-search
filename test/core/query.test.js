@@ -117,6 +117,16 @@ test("refines: negated terms and flags must be kept unchanged", () => {
   assert.equal(r("x", "is:unread"), false);
 });
 
+test("refines with message text: text words match by prefix, so only extending a looked-up word narrows", () => {
+  const t = (next, prev) => refines(parseQuery(next), parseQuery(prev), { withText: true });
+  assert.equal(t("invo", "inv"), true);
+  assert.equal(t("inv march", "inv"), true);
+  assert.equal(t("body:invo", "body:inv"), true);
+  assert.equal(t("inv", "in"), false); // "in" is too short to be looked up in the text
+  assert.equal(t("i-n-v", "inv"), false); // a subsequence, not a prefix
+  assert.equal(t("from:annabel", "from:ann"), true); // headers only
+});
+
 test("refines handles characters outside the BMP", () => {
   assert.equal(refines(parseQuery("🎉x"), parseQuery("🎉")), true);
 });

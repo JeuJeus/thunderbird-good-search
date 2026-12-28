@@ -13,7 +13,7 @@ import {
 } from "./fuzzy.js";
 import { createTopK } from "./top-k.js";
 import { placeOf, tagTextOf } from "./record.js";
-import { inDateRange } from "./query.js";
+import { inDateRange, literalLength, searchesText } from "./query.js";
 
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"];
 
@@ -49,36 +49,53 @@ const recencyBonus = (date, now) => {
 
 const fieldsOf = (term) => (term.field === "any" ? SEARCH_FIELDS : [term.field]);
 
-/** Best weighted score of a term over its fields, or NO_MATCH. Allocation-free hot path. */
-const termScore = (term, text) => {
-  const score = term.wildcard
-    ? (_, fieldText) => wildcardScore(term.segments, fieldText)
-    : term.exact
-      ? exactScore
-      : fuzzyScore;
-  let best = NO_MATCH;
-  for (const field of fieldsOf(term)) {
-    const s = score(term.value, text[field]) * FIELD_WEIGHTS[field];
-    if (s > best) best = s;
-  }
-  return best;
+/** How a term matches one field's text: `(text) => {score, positions} | null`. */
+const matcherOf = (term) => {
+  if (term.wildcard) return (text) => wildcardMatch(term.segments, text);
+  return term.exact ? (text) => exactMatch(term.value, text) : (text) => fuzzyMatch(term.value, text);
 };
 
-/** The field and positions behind termScore's result, for highlighting. */
+/** Like matcherOf, the score only, or NO_MATCH. Allocation-free for all but wildcards: the hot path. */
+const scorerOf = (term) => {
+  if (term.wildcard) return (text) => wildcardScore(term.segments, text);
+  return term.exact ? (text) => exactScore(term.value, text) : (text) => fuzzyScore(term.value, text);
+};
+
+/**
+ * A function giving a term's best weighted score over its fields in a prepared
+ * record's text, or NO_MATCH. Compiled once per search, called per record.
+ */
+const headerScorerOf = (term) => {
+  const fields = fieldsOf(term);
+  const weights = fields.map((field) => FIELD_WEIGHTS[field]);
+  const score = scorerOf(term);
+  return (text) => {
+    let best = NO_MATCH;
+    for (let i = 0; i < fields.length; i++) {
+      const s = score(text[fields[i]]) * weights[i];
+      if (s > best) best = s;
+    }
+    return best;
+  };
+};
+
+/** The field and positions behind the header score, for highlighting. */
 const termHighlight = (term, text) => {
-  const match = term.wildcard
-    ? (_, fieldText) => wildcardMatch(term.segments, fieldText)
-    : term.exact
-      ? exactMatch
-      : fuzzyMatch;
+  const match = matcherOf(term);
   let best = null;
   for (const field of fieldsOf(term)) {
-    const m = match(term.value, text[field]);
+    const m = match(text[field]);
     if (m && (!best || m.score * FIELD_WEIGHTS[field] > best.score)) {
       best = { field, score: m.score * FIELD_WEIGHTS[field], positions: m.positions };
     }
   }
   return best;
+};
+
+/** A cheap test on all header fields at once that rules out most records a term cannot match. */
+const prefilterOf = (term) => {
+  if (term.wildcard) return (all) => term.segments.every((segment) => all.includes(segment));
+  return term.exact ? (all) => all.includes(term.value) : (all) => isSubsequence(term.value, all);
 };
 
 const isBodyTerm = (term) => term.field === "body";
@@ -88,19 +105,33 @@ const isExcludedBy = (term, text) =>
     term.wildcard ? wildcardMatch(term.segments, text[field]) !== null : text[field].includes(term.value),
   );
 
-/** The characters of a term that have to match: its value without wildcards. */
-const literalLength = (term) => (term.wildcard ? term.segments.join("").length : term.value.length);
-
-/** Free words shorter than this are not looked up in the message text: they would match nearly everything. */
-export const MIN_FREE_BODY_TERM = 3;
 /** A match in the text only scores this much per character: below most header matches. */
 const BODY_SCORE_PER_CHAR = 8;
 
 /** The documents of `body` matching `term`, or null where the text is not searched or nothing matches. */
 const bodySetOf = (body, term) => {
-  if (!body) return null;
-  if (isBodyTerm(term) || (term.field === "any" && literalLength(term) >= MIN_FREE_BODY_TERM)) return body.match(term);
-  return null;
+  return body && searchesText(term) ? body.match(term) : null;
+};
+
+const inText = (set, doc) => doc >= 0 && set[doc] === 1;
+
+/**
+ * A positive term, compiled: `headers(text)` scores it in the header fields
+ * (null for body: terms), `prefilter(all)` rules records out cheaply, and
+ * `bodySet` (or null) holds the documents whose text it matches, worth `bodyScore`.
+ */
+const compilePositive = (term, body) => ({
+  headers: isBodyTerm(term) ? null : headerScorerOf(term),
+  prefilter: prefilterOf(term),
+  bodySet: bodySetOf(body, term),
+  bodyScore: literalLength(term) * BODY_SCORE_PER_CHAR,
+});
+
+/** A negative term, compiled to `(text, doc) => excluded`; null if it can exclude nothing. */
+const compileNegative = (term, body) => {
+  if (!isBodyTerm(term)) return (text) => isExcludedBy(term, text);
+  const set = bodySetOf(body, term);
+  return set ? (_text, doc) => inText(set, doc) : null;
 };
 
 /**
@@ -113,18 +144,19 @@ const compileQuery = ({ terms, flags, dates = [], has = {} }, body) => {
   // has:attachment is known from reading the text, so not without a body index.
   const wantsAttachments = has.attachment;
   if (wantsAttachments !== undefined && !body) return () => NO_MATCH;
-  const positive = terms.filter((term) => !term.negate);
-  const negative = terms.filter((term) => term.negate && (!isBodyTerm(term) || body));
-  const bodySets = positive.map((term) => bodySetOf(body, term));
-  if (positive.some((term, i) => isBodyTerm(term) && !bodySets[i])) return () => NO_MATCH;
-  const negativeSets = negative.map((term) => (isBodyTerm(term) ? bodySetOf(body, term) : null));
-  const bodyScores = positive.map((term) => literalLength(term) * BODY_SCORE_PER_CHAR);
-  const mightMatch = (term, all) => {
-    if (term.wildcard) return term.segments.every((segment) => all.includes(segment));
-    return term.exact ? all.includes(term.value) : isSubsequence(term.value, all);
-  };
-  const inText = (set, doc) => set !== null && doc >= 0 && set[doc] === 1;
-  const usesText = bodySets.some(Boolean) || negativeSets.some(Boolean) || wantsAttachments !== undefined;
+  const positive = terms.filter((term) => !term.negate).map((term) => compilePositive(term, body));
+  // A body: term that no text matches (or with no body index) matches nothing.
+  if (positive.some(({ headers, bodySet }) => !headers && !bodySet)) return () => NO_MATCH;
+  const negative = terms
+    .filter((term) => term.negate)
+    .map((term) => compileNegative(term, body))
+    .filter(Boolean);
+  // Whether a record's document number in the body index is needed.
+  const usesText =
+    body !== null &&
+    (wantsAttachments !== undefined ||
+      positive.some(({ bodySet }) => bodySet) ||
+      terms.some((term) => term.negate && isBodyTerm(term)));
 
   return (entry) => {
     const { record, text } = entry;
@@ -132,25 +164,21 @@ const compileQuery = ({ terms, flags, dates = [], has = {} }, body) => {
       if (record[flagEntries[i][0]] !== flagEntries[i][1]) return NO_MATCH;
     }
     if (dates.length && !inDateRange(dates, record.date)) return NO_MATCH;
+    // Terms that can only match in the headers must pass the prefilter there.
     for (let i = 0; i < positive.length; i++) {
-      if (!bodySets[i] && !mightMatch(positive[i], text.all)) return NO_MATCH;
+      if (!positive[i].bodySet && !positive[i].prefilter(text.all)) return NO_MATCH;
     }
     const doc = usesText ? body.docOf(record.headerMessageId) : -1;
     if (wantsAttachments !== undefined && (doc < 0 || body.hasAttachments(doc) !== wantsAttachments)) return NO_MATCH;
-    for (let i = 0; i < negative.length; i++) {
-      if (
-        negativeSets[i] ? inText(negativeSets[i], doc) : !isBodyTerm(negative[i]) && isExcludedBy(negative[i], text)
-      ) {
-        return NO_MATCH;
-      }
-    }
+    for (let i = 0; i < negative.length; i++) if (negative[i](text, doc)) return NO_MATCH;
     let total = 0;
     for (let i = 0; i < positive.length; i++) {
-      const term = positive[i];
-      let s = isBodyTerm(term) || !mightMatch(term, text.all) ? NO_MATCH : termScore(term, text);
+      const { headers, prefilter, bodySet, bodyScore } = positive[i];
+      // Without a body set the prefilter has passed above already.
+      let s = headers && (!bodySet || prefilter(text.all)) ? headers(text) : NO_MATCH;
       if (s === NO_MATCH) {
-        if (!inText(bodySets[i], doc)) return NO_MATCH;
-        s = bodyScores[i];
+        if (!bodySet || !inText(bodySet, doc)) return NO_MATCH;
+        s = bodyScore;
       }
       total += s;
     }

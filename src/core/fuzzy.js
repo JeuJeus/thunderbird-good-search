@@ -62,18 +62,25 @@ const substringStart = (pattern, text, fallback) => {
   return fallback ? first : -1;
 };
 
-/** Start index of the best-scoring fuzzy candidate and its score. */
-const bestFuzzy = (pattern, text) => {
+/**
+ * Start index of the best-scoring fuzzy candidate: the tightest subsequence, or
+ * a substring on a word boundary if that scores higher; -1 if there is none.
+ * `withScore(start, score)` receives the winner, so the hot path allocates nothing.
+ */
+const bestFuzzy = (pattern, text, withScore) => {
   const start = tightestStart(pattern, text);
-  if (start < 0) return [-1, NO_MATCH];
+  if (start < 0) return withScore(-1, NO_MATCH);
   const score = scoreFrom(pattern, text, start);
   const sub = substringStart(pattern, text, false);
   if (sub >= 0) {
     const subScore = scoreFrom(pattern, text, sub);
-    if (subScore > score) return [sub, subScore];
+    if (subScore > score) return withScore(sub, subScore);
   }
-  return [start, score];
+  return withScore(start, score);
 };
+
+const scoreOnly = (_start, score) => score;
+const startOnly = (start) => start;
 
 const withPositions = (pattern, text, start) => {
   if (start < 0) return null;
@@ -95,7 +102,7 @@ export const isSubsequence = (pattern, text) => {
 export const fuzzyScore = (pattern, text) => {
   if (pattern.length === 0) return 0;
   if (pattern.length > text.length) return NO_MATCH;
-  return bestFuzzy(pattern, text)[1];
+  return bestFuzzy(pattern, text, scoreOnly);
 };
 
 /** Score of `pattern` as a substring of `text`, or NO_MATCH. */
@@ -112,7 +119,7 @@ export const exactScore = (pattern, text) => {
 export const fuzzyMatch = (pattern, text) => {
   if (pattern.length === 0) return { score: 0, positions: [] };
   if (pattern.length > text.length) return null;
-  return withPositions(pattern, text, bestFuzzy(pattern, text)[0]);
+  return withPositions(pattern, text, bestFuzzy(pattern, text, startOnly));
 };
 
 /**

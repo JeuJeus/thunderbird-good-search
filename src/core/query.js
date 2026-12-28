@@ -139,20 +139,39 @@ export const parseQuery = (input, now = Date.now()) =>
 /** Whether a record's date passes every date filter. */
 export const inDateRange = (dates, date) => dates.every(({ op, at }) => (op === "after" ? date >= at : date < at));
 
-/** Every record matching `term` also matches `previous`. Wildcard terms only imply themselves. */
-const implies = (term, previous) =>
-  term.wildcard || previous.wildcard
-    ? sameTerm(term, previous)
-    : term.field === previous.field &&
-      (previous.exact ? term.exact && term.value.includes(previous.value) : isSubsequence(previous.value, term.value));
+/** Free words shorter than this are not looked up in the message text: they would match nearly everything. */
+export const MIN_FREE_BODY_TERM = 3;
+
+/** The characters of a term that have to match: its value without wildcards. */
+export const literalLength = (term) => (term.wildcard ? term.segments.join("").length : term.value.length);
+
+/** Whether a term is looked up in the message text (given a body index): body: terms and long enough free words. */
+export const searchesText = (term) =>
+  term.field === "body" || (term.field === "any" && literalLength(term) >= MIN_FREE_BODY_TERM);
+
+/**
+ * Every record matching `term` also matches `previous`. Wildcard terms only imply themselves.
+ * In the headers a term matches as a subsequence (or substring, if exact); in the
+ * text its words match as word prefixes. So a term looked up in the text implies
+ * `previous` only if `previous` was looked up there too and is a prefix of it:
+ * `in` (headers only) does not cover `inv`, nor does `ac` cover `abc`.
+ */
+const implies = (term, previous, withText) => {
+  if (term.wildcard || previous.wildcard) return sameTerm(term, previous);
+  if (term.field !== previous.field) return false;
+  if (withText && searchesText(term))
+    return searchesText(previous) && term.value.startsWith(previous.value) && (term.exact || !previous.exact);
+  return previous.exact ? term.exact && term.value.includes(previous.value) : isSubsequence(previous.value, term.value);
+};
 
 const sameTerm = (a, b) => a.field === b.field && a.value === b.value && a.exact === b.exact;
 
 /**
  * Whether `next` matches a subset of what `previous` matched, so searching
  * only the previous matches gives the full answer (incremental narrowing).
+ * `withText`: both were searched with a body index, so terms matched the message text too.
  */
-export const refines = (next, previous) => {
+export const refines = (next, previous, { withText = false } = {}) => {
   const positive = next.terms.filter((t) => !t.negate);
   const negative = next.terms.filter((t) => t.negate);
   return (
@@ -162,7 +181,7 @@ export const refines = (next, previous) => {
       next.dates.some((d) => d.op === old.op && (old.op === "after" ? d.at >= old.at : d.at <= old.at)),
     ) &&
     previous.terms.every((old) =>
-      old.negate ? negative.some((t) => sameTerm(t, old)) : positive.some((t) => implies(t, old)),
+      old.negate ? negative.some((t) => sameTerm(t, old)) : positive.some((t) => implies(t, old, withText)),
     )
   );
 };

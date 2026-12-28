@@ -40,3 +40,18 @@ test("starts over when the index changed", () => {
   const result = session.search({ version: 2, entries: [rec(1, "invoice"), rec(2, "invite")] }, "inv");
   assert.equal(result.total, 2);
 });
+
+test("with message text, a short word does not narrow a longer one: its text matches were never looked up", async () => {
+  const { createBodyIndex, tokenize } = await import("../../src/core/body-index.js");
+  const body = createBodyIndex();
+  body.addAll([["m1", tokenize("the invoice is attached"), []]]);
+  const records = [
+    prepare({ id: 1, headerMessageId: "m1", subject: "hello", author: "", recipients: "", folder: "", date: 1 }),
+    prepare({ id: 2, headerMessageId: "m2", subject: "invite", author: "", recipients: "", folder: "", date: 2 }),
+  ];
+  const session = createSearchSession();
+  const index = { version: 1, entries: records };
+  assert.equal(session.search(index, "in", { body }).total, 1);
+  assert.equal(session.search(index, "inv", { body }).total, 2);
+  assert.equal(session.search(index, "invo", { body }).total, 1);
+});
