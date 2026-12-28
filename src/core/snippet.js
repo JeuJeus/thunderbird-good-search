@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { normalize, isWordChar } from "./normalize.js";
-import { bodyWords, wildcardTester } from "./body-index.js";
+import { bodyWords, wildcardTester, WORD } from "./body-index.js";
 
 const CONTEXT_BEFORE = 40;
 
@@ -11,8 +11,6 @@ const startsWord = (text, i) => i === 0 || !isWordChar(text[i - 1]);
 const wordStarts = function* (text, word) {
   for (let i = text.indexOf(word); i >= 0; i = text.indexOf(word, i + 1)) if (startsWord(text, i)) yield i;
 };
-
-const TOKEN = /[\p{L}\p{N}]+/gu;
 
 /** Where a wildcard word's segments sit in a token it matches, relative to the token. */
 const segmentPositions = ({ segments, anchored }, token) => {
@@ -33,7 +31,7 @@ const matchesOf = function* (text, word) {
     return;
   }
   const test = wildcardTester(word);
-  for (const { 0: token, index } of text.matchAll(TOKEN)) {
+  for (const { 0: token, index } of text.matchAll(WORD)) {
     if (test(token)) yield segmentPositions(word, token).map((p) => index + p);
   }
 };

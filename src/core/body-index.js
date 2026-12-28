@@ -11,7 +11,8 @@
 
 import { normalize } from "./normalize.js";
 
-const TOKEN = /[\p{L}\p{N}]+/gu;
+/** A word of message text: a run of letters and digits. */
+export const WORD = /[\p{L}\p{N}]+/gu;
 export const MIN_TOKEN_LENGTH = 2;
 export const MAX_TOKEN_LENGTH = 40;
 export const MAX_TOKENS_PER_DOCUMENT = 4000;
@@ -21,7 +22,7 @@ const TOKEN_CACHE_SIZE = 256;
 /** The distinct normalized words of `text`, in order of first appearance. */
 export const tokenize = (text) => {
   const seen = new Set();
-  for (const [token] of normalize(text).matchAll(TOKEN)) {
+  for (const [token] of normalize(text).matchAll(WORD)) {
     if (token.length < MIN_TOKEN_LENGTH || token.length > MAX_TOKEN_LENGTH) continue;
     seen.add(token);
     if (seen.size >= MAX_TOKENS_PER_DOCUMENT) break;
@@ -30,7 +31,7 @@ export const tokenize = (text) => {
 };
 
 /** The words of an already normalized query value, in order, repeats kept. */
-export const queryWords = (value) => [...value.matchAll(TOKEN)].map(([word]) => word);
+export const queryWords = (value) => [...value.matchAll(WORD)].map(([word]) => word);
 
 /** Wildcard words with fewer literal characters than this match too much: they are left out. */
 const MIN_WILDCARD_LITERAL = 2;

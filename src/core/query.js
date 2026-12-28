@@ -78,7 +78,8 @@ export const parseDateValue = (value, now) => {
   return null;
 };
 
-const TOKEN = /[^\s"]*"[^"]*"?|\S+/g;
+/** One token of a query: a word, or a (possibly unfinished) quoted phrase with what is glued to it. */
+export const QUERY_TOKEN = /[^\s"]*"[^"]*"?|\S+/g;
 const PREFIXED = /^([a-z]+):(.*)$/is;
 
 const unquote = (raw) => {
@@ -131,7 +132,7 @@ const addTo = (query, { kind, ...item }) => {
  * `has` filters (`{attachment: true | false}`).
  */
 export const parseQuery = (input, now = Date.now()) =>
-  (input.match(TOKEN) ?? [])
+  (input.match(QUERY_TOKEN) ?? [])
     .map((token) => parseToken(token, now))
     .filter(Boolean)
     .reduce(addTo, { terms: [], flags: {}, dates: [], has: {} });

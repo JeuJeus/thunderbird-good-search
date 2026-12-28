@@ -12,18 +12,9 @@ import { crawl, pagesOf } from "./indexer.js";
 import { createMessageIndex } from "./message-index.js";
 import { createEmitter } from "./emitter.js";
 import { folderPath, toRecord } from "../core/record.js";
+import { createQueue } from "./async.js";
 
 const DONE_FOLDERS = "doneFolders";
-
-/** Runs async jobs one after another, in the order they were added. */
-const createQueue = () => {
-  let tail = Promise.resolve();
-  return (job) => {
-    const run = tail.then(job);
-    tail = run.catch(() => {});
-    return run;
-  };
-};
 
 const idsOf = (headers) => headers.map((h) => h.id);
 

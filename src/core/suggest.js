@@ -12,6 +12,8 @@ import { normalize } from "./normalize.js";
 import { fuzzyScore, exactScore, isSubsequence, NO_MATCH } from "./fuzzy.js";
 import { placeOf } from "./record.js";
 import { createTopK } from "./top-k.js";
+import { QUERY_TOKEN } from "./query.js";
+import { recency } from "./time.js";
 
 /** The keys offered, in the order offered, with what their values are. */
 export const KEYS = [
@@ -70,15 +72,12 @@ const MIN_FREE_WORD = 2;
 /** Values suggested per kind for a plain word, so one kind does not crowd out the others. */
 const FREE_PER_KIND = 2;
 const RECENCY_HALF_LIFE_DAYS = 90;
-const DAY_MS = 86_400_000;
 
 // --- the word at the cursor ------------------------------------------------
 
-const TOKEN = /[^\s"]*"[^"]*"?|\S+/g;
-
 /** The token the cursor is in or right after, as `{start, end, text}`; empty text between tokens. */
 export const tokenAt = (input, cursor) => {
-  for (const match of input.matchAll(TOKEN)) {
+  for (const match of input.matchAll(QUERY_TOKEN)) {
     const start = match.index;
     const end = start + match[0].length;
     if (start <= cursor && cursor <= end) return { start, end, text: match[0] };
@@ -147,8 +146,7 @@ export const buildVocabulary = (entries, now = Date.now()) => {
   const raw = { author: new Map(), recipients: new Map(), folder: new Map(), tags: new Map() };
   const tally = (map, key, weight) => map.set(key, (map.get(key) ?? 0) + weight);
   for (const { record } of entries) {
-    const ageDays = Math.max(0, (now - record.date) / DAY_MS);
-    const weight = 2 ** (-ageDays / RECENCY_HALF_LIFE_DAYS) + 0.01;
+    const weight = recency(record.date, now, RECENCY_HALF_LIFE_DAYS) + 0.01;
     tally(raw.author, record.author ?? "", weight);
     tally(raw.recipients, record.recipients ?? "", weight);
     tally(raw.folder, placeOf(record), weight);

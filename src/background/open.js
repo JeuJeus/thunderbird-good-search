@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-/** Where a message can be opened: see openMessage(). */
-export const OPEN_MODES = new Set(["folder", "tab", "window"]);
+import { OPEN_MODES } from "../core/settings.js";
 
 /** The `{id, mode}` of a well-formed `{type: "open"}` message from the popup, or null. */
 export const parseOpenRequest = (message) =>
-  message?.type === "open" && Number.isInteger(message.id) && OPEN_MODES.has(message.mode)
+  message?.type === "open" && Number.isInteger(message.id) && OPEN_MODES.includes(message.mode)
     ? { id: message.id, mode: message.mode }
     : null;
 

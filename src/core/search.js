@@ -13,6 +13,7 @@ import {
 } from "./fuzzy.js";
 import { createTopK } from "./top-k.js";
 import { placeOf, tagTextOf } from "./record.js";
+import { recency } from "./time.js";
 import { inDateRange, literalLength, searchesText } from "./query.js";
 
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"];
@@ -24,7 +25,6 @@ const RECENCY_MAX_BONUS = 24;
 /** Messages in Trash or Junk (record.discarded) score this fraction: found, but below the rest. */
 const DISCARDED_WEIGHT = 0.5;
 const RECENCY_HALF_LIFE_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 const FIELD_SEPARATOR = "\u0001";
 
@@ -43,8 +43,7 @@ export const prepare = (record) => {
 };
 
 const recencyBonus = (date, now) => {
-  const ageDays = Math.max(0, (now - date) / DAY_MS);
-  return RECENCY_MAX_BONUS * 2 ** (-ageDays / RECENCY_HALF_LIFE_DAYS);
+  return RECENCY_MAX_BONUS * recency(date, now, RECENCY_HALF_LIFE_DAYS);
 };
 
 const fieldsOf = (term) => (term.field === "any" ? SEARCH_FIELDS : [term.field]);

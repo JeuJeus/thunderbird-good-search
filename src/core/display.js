@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DAY_MS } from "./time.js";
+
 /** Split `text` into runs of highlighted and plain characters. */
 export const segments = (text, positions = []) => {
   const marked = new Set(positions);
@@ -72,8 +74,6 @@ export const displayAuthor = (author, positions = []) => {
   return { text: name, positions: positions.map((p) => p - start) };
 };
 
-const DAY_MS = 86_400_000;
-
 const DAY = { year: "numeric", month: "numeric", day: "numeric" };
 const YEAR = { year: "numeric" };
 const TIME = { hour: "2-digit", minute: "2-digit" };
@@ -81,14 +81,17 @@ const WEEKDAY = { weekday: "short" };
 const DAY_AND_MONTH = { day: "numeric", month: "short" };
 const FULL_DATE = { day: "numeric", month: "short", year: "numeric" };
 
-// Creating a DateTimeFormat is expensive and every result row needs several.
+// Creating a DateTimeFormat is expensive and every result row needs several:
+// they are kept per options object (the constants above), locale and time zone.
 const formatters = new Map();
 const formatterFor = (locale, timeZone, options) => {
-  const key = `${locale}|${timeZone}|${JSON.stringify(options)}`;
-  let formatter = formatters.get(key);
+  let byPlace = formatters.get(options);
+  if (!byPlace) formatters.set(options, (byPlace = new Map()));
+  const key = `${locale}|${timeZone}`;
+  let formatter = byPlace.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(locale, { timeZone, ...options });
-    formatters.set(key, formatter);
+    byPlace.set(key, formatter);
   }
   return formatter;
 };

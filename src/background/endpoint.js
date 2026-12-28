@@ -12,6 +12,7 @@
 
 import { createSearchSession } from "../core/session.js";
 import { buildVocabulary, suggest } from "../core/suggest.js";
+import { throttle } from "./async.js";
 
 export const STATUS_THROTTLE_MS = 250;
 export const DEFAULT_LIMIT = 50;
@@ -52,24 +53,6 @@ const createVocabularyCache = (index, refreshMs, clock = Date.now) => {
     }
     return cached.vocabulary;
   };
-};
-
-/** Call `fn` at most every `ms`; `cancel()` drops a pending call. */
-const throttle = (fn, ms) => {
-  let timer = null;
-  let lastArgs;
-  const throttled = (...args) => {
-    lastArgs = args;
-    timer ??= setTimeout(() => {
-      timer = null;
-      fn(...lastArgs);
-    }, ms);
-  };
-  throttled.cancel = () => {
-    clearTimeout(timer);
-    timer = null;
-  };
-  return throttled;
 };
 
 /** `bodies` (background/body-service.js) is optional: without it, only headers are searched. */

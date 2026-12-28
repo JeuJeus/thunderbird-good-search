@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { actionForKey, moveSelection } from "./keys.js";
+import { statusText } from "./status.js";
 import { segments, displayAuthor, displayPlace, displayTags, accountColors, formatDate } from "../core/display.js";
 import { TAG_SEPARATOR } from "../core/record.js";
 import { SETTINGS_KEY, normalizeSettings, resolveOpenMode } from "../core/settings.js";
@@ -115,25 +116,9 @@ const resultRow = ({ record, highlights, snippet }, index, now) => {
   return row;
 };
 
-/** Progress of the text index while it reads messages, e.g. " · text 41,200/100,000". */
-const textProgress = (text) => {
-  if (text?.state === "loading") return ` · loading text index (${text.done.toLocaleString()})`;
-  if (text?.state === "indexing") return ` · text ${text.done.toLocaleString()}/${text.total.toLocaleString()}`;
-  return "";
-};
-
-const statusText = ({ status, total, results, notice }) => {
-  if (notice) return notice;
-  if (!status) return "";
-  const count = `${status.messages.toLocaleString()} messages${textProgress(status.text)}`;
-  const found = input.value.trim() ? `${total.toLocaleString()} found · ` : "";
-  if (status.state === "loading") return "Loading index…";
-  if (status.state === "indexing")
-    return `${found}Indexing… ${count} (${status.foldersDone}/${status.foldersTotal} folders)`;
-  return results.length || input.value.trim() ? `${found}${count}` : count;
-};
-
 /** Rebuild the result list; `scroll` brings the selected row into view (not on a mere refresh). */
+const statusLineText = () => statusText({ ...state, hasQuery: input.value.trim() !== "" });
+
 const render = ({ scroll = true } = {}) => {
   const now = Date.now();
   list.replaceChildren(
@@ -142,7 +127,7 @@ const render = ({ scroll = true } = {}) => {
       : [el("li", "empty", [state.status?.state === "ready" ? "No messages found." : "Indexing your mail…"])]),
   );
   renderSelection({ scroll });
-  statusLine.textContent = statusText(state);
+  statusLine.textContent = statusLineText();
 };
 
 const renderSelection = ({ scroll = true } = {}) => {
@@ -215,11 +200,11 @@ let noticeTimer = null;
 /** Show `text` in the status line for a while, in place of the status. */
 const notify = (text) => {
   state.notice = text;
-  statusLine.textContent = statusText(state);
+  statusLine.textContent = statusLineText();
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => {
     state.notice = null;
-    statusLine.textContent = statusText(state);
+    statusLine.textContent = statusLineText();
   }, NOTICE_MS);
 };
 
@@ -261,7 +246,7 @@ port.onMessage.addListener((message) => {
       searchedAt: progressOf(message.status),
       selected: at >= 0 ? at : message.results.length ? 0 : -1,
     });
-    if (refresh && shown === state.shown) statusLine.textContent = statusText(state);
+    if (refresh && shown === state.shown) statusLine.textContent = statusLineText();
     else render({ scroll: !refresh });
     state.shown = shown;
   } else if (message.type === "suggestions" && message.seq === suggestions.seq) {
@@ -269,7 +254,7 @@ port.onMessage.addListener((message) => {
     renderSuggestions();
   } else if (message.type === "status") {
     state.status = message.status;
-    statusLine.textContent = statusText(state);
+    statusLine.textContent = statusLineText();
   }
 });
 

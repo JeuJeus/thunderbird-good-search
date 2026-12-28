@@ -13,6 +13,7 @@ import { snippet } from "../core/snippet.js";
 import { normalize } from "../core/normalize.js";
 import { readMessage } from "./body-text.js";
 import { createEmitter } from "./emitter.js";
+import { sleep, withTimeout, mapLimit } from "./async.js";
 
 const MAX_STORED_TEXT = 20_000;
 /** Texts kept in memory for snippets, normalized: typing on shows mostly the same results. */
@@ -20,29 +21,8 @@ const SNIPPET_CACHE_SIZE = 200;
 /** Reading one message may hang (e.g. IMAP); give up on it after this long. */
 export const READ_TIMEOUT_MS = 30_000;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const withTimeout = (promise, ms) => {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no answer after ${ms} ms`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-};
-
-/** Run `fn` over `items`, at most `limit` at a time. */
-const mapLimit = async (items, limit, fn) => {
-  const results = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-};
+/** A stored or freshly read text as the body index takes it. */
+const indexEntry = ({ key, tokens, attachments }) => [key, tokens, attachments];
 
 /**
  * @param headers the index service (background/service.js): its index and status.
@@ -163,7 +143,7 @@ export const createBodyService = ({
       if (fresh.length) {
         forgetTexts(fresh.map((body) => body.key));
         await store.putBodies(fresh);
-        index.addAll(fresh.map(({ key, tokens, attachments }) => [key, tokens, attachments]));
+        index.addAll(fresh.map(indexEntry));
       }
       progress = { ...progress, done: Math.min(progress.total, progress.done + Math.min(batchSize, todo.length - i)) };
       notify();
@@ -211,7 +191,7 @@ export const createBodyService = ({
       notify();
       try {
         for await (const batch of store.loadBodyTokens()) {
-          index.addAll(batch.map(({ key, tokens, attachments }) => [key, tokens, attachments]));
+          index.addAll(batch.map(indexEntry));
           progress = { done: index.size(), total: 0 };
           notify();
           await sleep(0);
