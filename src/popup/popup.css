@@ -55,6 +55,40 @@ header {
   border-color: var(--accent);
 }
 
+#suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 6px 10px;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+}
+#suggestions[hidden] {
+  display: none;
+}
+.suggestion {
+  flex: none;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  cursor: default;
+}
+.suggestion .detail {
+  margin-left: 6px;
+  color: var(--muted);
+}
+.suggestion[aria-selected="true"] {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+
 #results {
   list-style: none;
   margin: 0;

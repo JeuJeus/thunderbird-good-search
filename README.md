@@ -24,18 +24,21 @@ Press **Alt+Shift+Space** or click the toolbar button.
 | `after:2025-01` `before:2025-03-15` | date, local time: from that year, month or day on, or before it  |
 | `newer:30d` `older:6m`              | age in days, weeks, months or years (`d` `w` `m` `y`)            |
 
+- Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.
 - Case and accents are ignored: `muller` finds `Müller`.
 - Free words need 3+ characters to be looked up in the message text.
 - Each result shows its account, marked with a color dot per account.
 - Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.
 
-| Key                                       | Action             |
-| ----------------------------------------- | ------------------ |
-| `↑` `↓` `Ctrl+N/P` `Ctrl+J/K` `PgUp/PgDn` | move               |
-| `Enter` / click                           | show in its folder |
-| `Shift+Enter` / middle-click              | open in a tab      |
-| `Ctrl+Enter`                              | open in a window   |
-| `Esc` / click outside                     | close              |
+| Key                                       | Action              |
+| ----------------------------------------- | ------------------- |
+| `↑` `↓` `Ctrl+N/P` `Ctrl+J/K` `PgUp/PgDn` | move                |
+| `Enter` / click                           | show in its folder  |
+| `Shift+Enter` / middle-click              | open in a tab       |
+| `Ctrl+Enter`                              | open in a window    |
+| `Tab` / click a suggestion                | complete            |
+| `Alt+↑` `Alt+↓`                           | choose a suggestion |
+| `Esc` / click outside                     | close               |
 
 ## Settings
 

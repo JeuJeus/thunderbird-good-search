@@ -135,3 +135,38 @@ test("a malformed search is answered instead of crashing the handler", async () 
   await new Promise((r) => setTimeout(r));
   assert.equal(port.sent.find((m) => m.type === "results").total, 1);
 });
+
+test("answers a suggestion request for the word at the cursor, from the index's values", async () => {
+  const service = fakeService([{ ...rec(1, "x"), author: "Ann <ann@example.com>" }]);
+  const port = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve() }).connect(port);
+  port.onMessage.fire({ type: "suggest", query: "from:an inv", cursor: 7, seq: 4 });
+  await new Promise((r) => setTimeout(r));
+  const [reply] = port.sent.filter((m) => m.type === "suggestions");
+  assert.equal(reply.seq, 4);
+  assert.deepEqual([reply.start, reply.end], [0, 7]);
+  assert.deepEqual(
+    reply.items.map((i) => i.insert),
+    ["from:ann@example.com "],
+  );
+});
+
+test("the suggestion vocabulary follows index changes, rebuilt after answering", async () => {
+  const service = fakeService([{ ...rec(1, "x"), author: "Ann <ann@example.com>" }]);
+  const port = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve(), vocabularyRefreshMs: 0 }).connect(port);
+  const ask = async (seq) => {
+    port.onMessage.fire({ type: "suggest", query: "from:bea", seq });
+    await new Promise((r) => setTimeout(r));
+    await new Promise((r) => setTimeout(r));
+  };
+  await ask(1);
+  service.index.upsert([{ ...rec(2, "y"), author: "Bea <bea@example.com>" }]);
+  await ask(2);
+  assert.deepEqual(port.sent.at(-1).items, [], "the old vocabulary answers at once");
+  await ask(3);
+  assert.deepEqual(
+    port.sent.at(-1).items.map((i) => i.insert),
+    ["from:bea@example.com "],
+  );
+});

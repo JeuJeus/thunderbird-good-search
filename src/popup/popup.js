@@ -11,7 +11,9 @@ const RESEARCH_WHILE_INDEXING_MS = 1000;
 const input = document.getElementById("query");
 const list = document.getElementById("results");
 const statusLine = document.getElementById("status");
+const suggestionList = document.getElementById("suggestions");
 
+const suggestions = { seq: 0, start: 0, end: 0, items: [], selected: 0 };
 const state = {
   seq: 0,
   query: null,
@@ -123,6 +125,54 @@ const renderSelection = () => {
   input.setAttribute("aria-activedescendant", row?.id ?? "");
 };
 
+// --- suggestions -----------------------------------------------------------
+
+const renderSuggestions = () => {
+  suggestionList.hidden = suggestions.items.length === 0;
+  suggestionList.replaceChildren(
+    ...suggestions.items.map((item, i) => {
+      const chip = el("li", `suggestion ${item.kind}`, [
+        el("span", "label", [item.label]),
+        ...(item.detail ? [el("span", "detail", [item.detail])] : []),
+      ]);
+      chip.id = `suggestion-${i}`;
+      chip.setAttribute("role", "option");
+      if (i === suggestions.selected) chip.setAttribute("aria-selected", "true");
+      // mousedown, not click: keep the focus (and the cursor) in the input.
+      chip.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        complete(i);
+      });
+      return chip;
+    }),
+  );
+  suggestionList.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+};
+
+const requestSuggestions = () =>
+  port.postMessage({ type: "suggest", query: input.value, cursor: input.selectionStart, seq: ++suggestions.seq });
+
+const moveSuggestion = (delta) => {
+  const count = suggestions.items.length;
+  if (count === 0) return;
+  suggestions.selected = (suggestions.selected + delta + count) % count;
+  renderSuggestions();
+};
+
+/** Put suggestion `index` in place of the word it completes, then search and suggest again. */
+const complete = (index) => {
+  const item = suggestions.items[index];
+  if (!item) return;
+  const before = input.value.slice(0, suggestions.start);
+  let after = input.value.slice(suggestions.end);
+  if (item.insert.endsWith(" ")) after = after.replace(/^\s+/, "");
+  input.value = before + item.insert + after;
+  const cursor = before.length + item.insert.length;
+  input.setSelectionRange(cursor, cursor);
+  runSearch();
+  requestSuggestions();
+};
+
 // --- actions ---------------------------------------------------------------
 
 const select = (index) => {
@@ -158,6 +208,9 @@ port.onMessage.addListener((message) => {
       selected: at >= 0 ? at : message.results.length ? 0 : -1,
     });
     render();
+  } else if (message.type === "suggestions" && message.seq === suggestions.seq) {
+    Object.assign(suggestions, { start: message.start, end: message.end, items: message.items, selected: 0 });
+    renderSuggestions();
   } else if (message.type === "status") {
     state.status = message.status;
     statusLine.textContent = statusText(state);
@@ -175,7 +228,15 @@ document.getElementById("settings").addEventListener("click", async (event) => {
   close();
 });
 
-input.addEventListener("input", runSearch);
+input.addEventListener("input", () => {
+  runSearch();
+  requestSuggestions();
+});
+// Moving the cursor to another word suggests for that word.
+input.addEventListener("keyup", (event) => {
+  if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) requestSuggestions();
+});
+input.addEventListener("click", requestSuggestions);
 input.addEventListener("keydown", (event) => {
   const action = actionForKey(event);
   if (!action) return;
@@ -183,6 +244,8 @@ input.addEventListener("keydown", (event) => {
   if (action.type === "move") select(moveSelection(state.selected, action.delta, state.results.length));
   else if (action.type === "open") open(state.selected, action.mode);
   else if (action.type === "close") close();
+  else if (action.type === "complete") complete(suggestions.selected);
+  else if (action.type === "suggestion") moveSuggestion(action.delta);
 });
 
 // Account colors follow the accounts' order in the folder pane; tags have their own.
@@ -198,3 +261,4 @@ input.value = localStorage.getItem(LAST_QUERY) ?? "";
 input.select();
 input.focus();
 runSearch();
+requestSuggestions();

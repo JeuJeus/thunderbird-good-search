@@ -39,3 +39,10 @@ test("moveSelection clamps to the list", () => {
   assert.equal(moveSelection(1, 10, 3), 2);
   assert.equal(moveSelection(0, 1, 0), -1);
 });
+
+test("Tab completes; Alt+arrows choose the suggestion", () => {
+  assert.deepEqual(actionForKey(key("Tab")), { type: "complete" });
+  assert.equal(actionForKey(key("Tab", { shiftKey: true })), null);
+  assert.deepEqual(actionForKey(key("ArrowDown", { altKey: true })), { type: "suggestion", delta: 1 });
+  assert.deepEqual(actionForKey(key("ArrowUp", { altKey: true })), { type: "suggestion", delta: -1 });
+});

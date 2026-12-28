@@ -16,6 +16,11 @@ export const actionForKey = ({ key, ctrlKey, shiftKey, altKey, metaKey }) => {
     return { type: "open", mode };
   }
   if (key === "Escape") return { type: "close" };
+  // Suggestions: Tab takes the highlighted one, Alt+arrows move the highlight.
+  if (key === "Tab" && !shiftKey && !ctrlKey && !altKey && !metaKey) return { type: "complete" };
+  if (altKey && !ctrlKey && !metaKey && (key === "ArrowDown" || key === "ArrowUp")) {
+    return { type: "suggestion", delta: key === "ArrowDown" ? 1 : -1 };
+  }
   return null;
 };
 
