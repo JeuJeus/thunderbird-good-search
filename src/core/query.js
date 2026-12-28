@@ -8,6 +8,8 @@
 //   body: b:        message text only (see body-index.js)
 //   tag:            tag names
 //   -term           exclude matches
+//   inv*2025 *gard  * stands for any text: in header fields anywhere, in the
+//                   message text within a word (see body-index.js bodyWords)
 //   is:unread is:read is:flagged is:starred
 //   has:attachment  only known for messages whose text has been read
 //   after: newer:   on or after a date    before: older:  before a date
@@ -108,7 +110,12 @@ const parseToken = (token, now) => {
   const field = FIELD_PREFIXES[key];
   const { quoted, text } = unquote(field ? rest : body);
   if (!text) return null;
-  return { kind: "term", field: field ?? "any", value: normalize(text), raw: text, exact: quoted, negate };
+  const value = normalize(text);
+  const term = { kind: "term", field: field ?? "any", value, raw: text, exact: quoted, negate };
+  if (!value.includes("*")) return term;
+  // Wildcards: the literal pieces between the stars. Nothing but stars matches anything: drop it.
+  const segments = value.split("*").filter(Boolean);
+  return segments.length ? { ...term, wildcard: true, segments } : null;
 };
 
 const addTo = (query, { kind, ...item }) => {
@@ -132,10 +139,12 @@ export const parseQuery = (input, now = Date.now()) =>
 /** Whether a record's date passes every date filter. */
 export const inDateRange = (dates, date) => dates.every(({ op, at }) => (op === "after" ? date >= at : date < at));
 
-/** Every record matching `term` also matches `previous`. */
+/** Every record matching `term` also matches `previous`. Wildcard terms only imply themselves. */
 const implies = (term, previous) =>
-  term.field === previous.field &&
-  (previous.exact ? term.exact && term.value.includes(previous.value) : isSubsequence(previous.value, term.value));
+  term.wildcard || previous.wildcard
+    ? sameTerm(term, previous)
+    : term.field === previous.field &&
+      (previous.exact ? term.exact && term.value.includes(previous.value) : isSubsequence(previous.value, term.value));
 
 const sameTerm = (a, b) => a.field === b.field && a.value === b.value && a.exact === b.exact;
 

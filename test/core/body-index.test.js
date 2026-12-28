@@ -70,3 +70,48 @@ test("compaction after many removals keeps results right", () => {
   assert.equal(docsOf(index, set).length, 1001);
   assert.deepEqual(docsOf(index, index.match({ value: "w11999" })), ["k11999"]);
 });
+
+test("bodyWords: plain words, wildcard words, and pieces split at other characters", async () => {
+  const { bodyWords } = await import("../../src/core/body-index.js");
+  assert.deepEqual(bodyWords("radon inv*"), [{ word: "radon" }, { word: "inv" }]);
+  assert.deepEqual(bodyWords("*gard re*ds"), [
+    { segments: ["gard"], anchored: false, open: false, source: "*gard" },
+    { segments: ["re", "ds"], anchored: true, open: false, source: "re*ds" },
+  ]);
+  assert.deepEqual(bodyWords("*gard*"), [{ segments: ["gard"], anchored: false, open: true, source: "*gard*" }]);
+  // Other characters split words: "*@example.com" looks for words starting "example" and "com".
+  assert.deepEqual(bodyWords("*@example.com"), [{ word: "example" }, { word: "com" }]);
+  assert.deepEqual(bodyWords("* *a"), []);
+});
+
+test("wildcard words match tokens by pattern; whole ones in exact terms must end there", () => {
+  const index = createBodyIndex();
+  index.addAll([
+    ["a", tokenize("kind regards")],
+    ["b", tokenize("regardless of it")],
+  ]);
+  const docs = (term) => {
+    const set = index.match(term);
+    return set ? ["a", "b"].filter((key) => set[index.docOf(key)]) : [];
+  };
+  assert.deepEqual(docs({ value: "*gard" }), ["a", "b"]);
+  assert.deepEqual(docs({ value: "*gards" }), ["a"]);
+  assert.deepEqual(docs({ value: "*gard* of", exact: true }), ["b"]);
+  assert.deepEqual(docs({ value: "*gards of", exact: true }), []);
+});
+
+test("typing on a wildcard word narrows the previous matches to the same result as a fresh lookup", () => {
+  const texts = { a: "kind regards", b: "a guard dog", c: "garden party", d: "vanguard" };
+  const build = () => {
+    const index = createBodyIndex();
+    index.addAll(Object.entries(texts).map(([key, text]) => [key, tokenize(text)]));
+    return index;
+  };
+  const docs = (index, value) => {
+    const set = index.match({ value });
+    return set ? Object.keys(texts).filter((key) => set[index.docOf(key)]) : [];
+  };
+  const typed = build();
+  for (const value of ["*ga", "*gar", "*gard"]) assert.deepEqual(docs(typed, value), docs(build(), value), value);
+  assert.deepEqual(docs(typed, "*gard"), ["a", "c"]);
+});

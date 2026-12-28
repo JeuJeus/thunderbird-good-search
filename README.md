@@ -8,21 +8,22 @@ Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anyw
 
 Press **Alt+Shift+Space** or click the toolbar button. While indexing, the button shows how far it is: a blue percentage for folders, a grey one for message text; hover it for details.
 
-| Query                               | Matches                                                          |
-| ----------------------------------- | ---------------------------------------------------------------- |
-| `inv mar`                           | each word fuzzily in the headers, or as a word start in the text |
-| `"project x"`                       | exact phrase                                                     |
-| `from:` `f:`                        | sender                                                           |
-| `to:` `t:`                          | recipients (To, Cc, Bcc)                                         |
-| `subject:` `s:`                     | subject                                                          |
-| `in:` `folder:`                     | account and folder path: `in:work/inbox`                         |
-| `body:` `b:`                        | message text only                                                |
-| `tag:`                              | tag name                                                         |
-| `-word` `-from:noreply`             | exclude                                                          |
-| `is:unread` `is:read` `is:flagged`  | message state (`is:starred` = `is:flagged`)                      |
-| `has:attachment`                    | has a file attached (known once its text is read)                |
-| `after:2025-01` `before:2025-03-15` | date, local time: from that year, month or day on, or before it  |
-| `newer:30d` `older:6m`              | age in days, weeks, months or years (`d` `w` `m` `y`)            |
+| Query                                   | Matches                                                          |
+| --------------------------------------- | ---------------------------------------------------------------- |
+| `inv mar`                               | each word fuzzily in the headers, or as a word start in the text |
+| `"project x"`                           | exact phrase                                                     |
+| `from:` `f:`                            | sender                                                           |
+| `to:` `t:`                              | recipients (To, Cc, Bcc)                                         |
+| `subject:` `s:`                         | subject                                                          |
+| `in:` `folder:`                         | account and folder path: `in:work/inbox`                         |
+| `body:` `b:`                            | message text only                                                |
+| `tag:`                                  | tag name                                                         |
+| `inv*2025` `from:*@example.com` `*gard` | `*` for any text; in the message text within one word            |
+| `-word` `-from:noreply`                 | exclude                                                          |
+| `is:unread` `is:read` `is:flagged`      | message state (`is:starred` = `is:flagged`)                      |
+| `has:attachment`                        | has a file attached (known once its text is read)                |
+| `after:2025-01` `before:2025-03-15`     | date, local time: from that year, month or day on, or before it  |
+| `newer:30d` `older:6m`                  | age in days, weeks, months or years (`d` `w` `m` `y`)            |
 
 - Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.
 - Case and accents are ignored: `muller` finds `Müller`.
@@ -57,7 +58,7 @@ Per account and folder (inherited by subfolders):
 - **IMAP:** reading message text downloads messages that are not stored offline. Turn **Text** off for such accounts if that is a problem.
 - **First start:** the header index rebuilds each time Thunderbird starts (message ids last one session); this takes seconds. The text index is kept across restarts, so only new mail is read again.
 - **Shortcut:** works in Thunderbird windows only, not system-wide. Change it under Add-ons Manager → gear → **Manage Extension Shortcuts**.
-- **Text matching** is by word start: `gard` does not find "Regard".
+- **Text matching** is by word start: `gard` does not find "Regard", `*gard` does.
 - More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).
 
 ## How it works

@@ -73,3 +73,16 @@ test("the score-only variants agree with the full matchers", () => {
     assert.equal(exactScore(p, t), exactMatch(p, t)?.score ?? NO_MATCH, `exact ${p} / ${t}`);
   }
 });
+
+test("wildcardMatch finds the segments in order, preferring a word start for the first", async () => {
+  const { wildcardMatch, wildcardScore, NO_MATCH } = await import("../../src/core/fuzzy.js");
+  assert.deepEqual(wildcardMatch(["inv", "2025"], "invoice march 2025").positions, [0, 1, 2, 14, 15, 16, 17]);
+  assert.deepEqual(
+    wildcardMatch(["@example.com"], "ann <ann@example.com>").positions,
+    [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+  );
+  assert.deepEqual(wildcardMatch(["ar"], "bar art").positions, [4, 5]);
+  assert.deepEqual(wildcardMatch(["ar", "x"], "art bar x").positions, [0, 1, 8]);
+  assert.equal(wildcardMatch(["2025", "inv"], "invoice 2025"), null);
+  assert.equal(wildcardScore(["zz"], "invoice"), NO_MATCH);
+});

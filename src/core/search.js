@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { normalize } from "./normalize.js";
-import { fuzzyScore, exactScore, fuzzyMatch, exactMatch, isSubsequence, NO_MATCH } from "./fuzzy.js";
+import {
+  fuzzyScore,
+  exactScore,
+  fuzzyMatch,
+  exactMatch,
+  wildcardScore,
+  wildcardMatch,
+  isSubsequence,
+  NO_MATCH,
+} from "./fuzzy.js";
 import { createTopK } from "./top-k.js";
 import { placeOf, tagTextOf } from "./record.js";
 import { inDateRange } from "./query.js";
@@ -42,7 +51,11 @@ const fieldsOf = (term) => (term.field === "any" ? SEARCH_FIELDS : [term.field])
 
 /** Best weighted score of a term over its fields, or NO_MATCH. Allocation-free hot path. */
 const termScore = (term, text) => {
-  const score = term.exact ? exactScore : fuzzyScore;
+  const score = term.wildcard
+    ? (_, fieldText) => wildcardScore(term.segments, fieldText)
+    : term.exact
+      ? exactScore
+      : fuzzyScore;
   let best = NO_MATCH;
   for (const field of fieldsOf(term)) {
     const s = score(term.value, text[field]) * FIELD_WEIGHTS[field];
@@ -53,7 +66,11 @@ const termScore = (term, text) => {
 
 /** The field and positions behind termScore's result, for highlighting. */
 const termHighlight = (term, text) => {
-  const match = term.exact ? exactMatch : fuzzyMatch;
+  const match = term.wildcard
+    ? (_, fieldText) => wildcardMatch(term.segments, fieldText)
+    : term.exact
+      ? exactMatch
+      : fuzzyMatch;
   let best = null;
   for (const field of fieldsOf(term)) {
     const m = match(term.value, text[field]);
@@ -66,7 +83,13 @@ const termHighlight = (term, text) => {
 
 const isBodyTerm = (term) => term.field === "body";
 
-const isExcludedBy = (term, text) => fieldsOf(term).some((field) => text[field].includes(term.value));
+const isExcludedBy = (term, text) =>
+  fieldsOf(term).some((field) =>
+    term.wildcard ? wildcardMatch(term.segments, text[field]) !== null : text[field].includes(term.value),
+  );
+
+/** The characters of a term that have to match: its value without wildcards. */
+const literalLength = (term) => (term.wildcard ? term.segments.join("").length : term.value.length);
 
 /** Free words shorter than this are not looked up in the message text: they would match nearly everything. */
 export const MIN_FREE_BODY_TERM = 3;
@@ -76,7 +99,7 @@ const BODY_SCORE_PER_CHAR = 8;
 /** The documents of `body` matching `term`, or null where the text is not searched or nothing matches. */
 const bodySetOf = (body, term) => {
   if (!body) return null;
-  if (isBodyTerm(term) || (term.field === "any" && term.value.length >= MIN_FREE_BODY_TERM)) return body.match(term);
+  if (isBodyTerm(term) || (term.field === "any" && literalLength(term) >= MIN_FREE_BODY_TERM)) return body.match(term);
   return null;
 };
 
@@ -95,8 +118,11 @@ const compileQuery = ({ terms, flags, dates = [], has = {} }, body) => {
   const bodySets = positive.map((term) => bodySetOf(body, term));
   if (positive.some((term, i) => isBodyTerm(term) && !bodySets[i])) return () => NO_MATCH;
   const negativeSets = negative.map((term) => (isBodyTerm(term) ? bodySetOf(body, term) : null));
-  const bodyScores = positive.map((term) => term.value.length * BODY_SCORE_PER_CHAR);
-  const mightMatch = (term, all) => (term.exact ? all.includes(term.value) : isSubsequence(term.value, all));
+  const bodyScores = positive.map((term) => literalLength(term) * BODY_SCORE_PER_CHAR);
+  const mightMatch = (term, all) => {
+    if (term.wildcard) return term.segments.every((segment) => all.includes(segment));
+    return term.exact ? all.includes(term.value) : isSubsequence(term.value, all);
+  };
   const inText = (set, doc) => set !== null && doc >= 0 && set[doc] === 1;
   const usesText = bodySets.some(Boolean) || negativeSets.some(Boolean) || wantsAttachments !== undefined;
 

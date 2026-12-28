@@ -210,3 +210,25 @@ test("has:attachment matches messages read with attachments; unknown ones match 
   assert.deepEqual(ids(run(records, "-has:attachment", { body })), [2]);
   assert.deepEqual(ids(run(records, "has:attachment")), []);
 });
+
+test("* matches any text between the pieces in a header field", () => {
+  const records = [
+    rec(1, { subject: "Invoice March 2025" }),
+    rec(2, { subject: "Invoice March 2024" }),
+    rec(3, { author: "Ann <ann@example.com>" }),
+    rec(4, { author: "Bob <bob@other.org>" }),
+  ];
+  assert.deepEqual(ids(run(records, "inv*2025")), [1]);
+  assert.deepEqual(ids(run(records, "from:*@example.com")), [3]);
+  assert.deepEqual(ids(run(records, "-from:*@example.com from:*.")), [4]);
+  assert.deepEqual(run(records, "inv*2025").results[0].highlights.subject, [0, 1, 2, 14, 15, 16, 17]);
+});
+
+test("* in the message text works within a word: *gard finds Regard", () => {
+  const records = [mid(1, { subject: "hello" }), mid(2, { subject: "hi" })];
+  const body = withBody({ m1: "Kind Regards, Ann", m2: "a guard dog" });
+  assert.deepEqual(ids(run(records, "*gard", { body })), [1]);
+  assert.deepEqual(ids(run(records, "body:re*ds", { body })), [1]);
+  assert.deepEqual(ids(run(records, "body:*ar", { body })), [1, 2]);
+  assert.deepEqual(run(records, "*gard", { body }).results[0].bodyTerms, ["*gard"]);
+});

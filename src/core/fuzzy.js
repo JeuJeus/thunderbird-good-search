@@ -123,3 +123,42 @@ export const exactMatch = (pattern, text) => {
   if (pattern.length === 0) return { score: 0, positions: [] };
   return withPositions(pattern, text, substringStart(pattern, text, true));
 };
+
+/** Score of a match at `positions` (ascending) in `text`, as the matchers above score them. */
+const scorePositions = (text, positions) => {
+  let score = 0;
+  for (let k = 0; k < positions.length; k++) score += charScore(text, positions[k], k ? positions[k - 1] : -1);
+  return score;
+};
+
+/** Positions of `segments` found in order in `text`, the first from `start`; or null. */
+const segmentsFrom = (segments, text, start) => {
+  const positions = [];
+  let from = start;
+  for (let k = 0; k < segments.length; k++) {
+    const at = k === 0 ? start : text.indexOf(segments[k], from);
+    if (at < 0) return null;
+    for (let c = 0; c < segments[k].length; c++) positions.push(at + c);
+    from = at + segments[k].length;
+  }
+  return positions;
+};
+
+/**
+ * Match a wildcard pattern, given as its literal `segments` ("inv*2025" is
+ * ["inv", "2025"]): each segment as a substring, in order, anything between.
+ * The first segment prefers a word start, like exact matches.
+ * @returns {{score: number, positions: number[]} | null}
+ */
+export const wildcardMatch = (segments, text) => {
+  if (segments.length === 0) return { score: 0, positions: [] };
+  const [first] = segments;
+  const boundary = substringStart(first, text, false);
+  const positions =
+    (boundary >= 0 && segmentsFrom(segments, text, boundary)) ||
+    (text.indexOf(first) >= 0 && segmentsFrom(segments, text, text.indexOf(first)));
+  return positions ? { score: scorePositions(text, positions), positions } : null;
+};
+
+/** Score of wildcardMatch, or NO_MATCH. */
+export const wildcardScore = (segments, text) => wildcardMatch(segments, text)?.score ?? NO_MATCH;

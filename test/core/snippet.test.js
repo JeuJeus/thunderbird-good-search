@@ -28,3 +28,10 @@ test("nothing for empty text or no match", () => {
   assert.equal(snippet("", ["x"]), null);
   assert.equal(snippet("abc", ["zz"]), null);
 });
+
+test("wildcard words are found and highlighted within words", () => {
+  const s = snippet("Kind Regards, Ann", ["*gard"]);
+  assert.equal(s.text, "Kind Regards, Ann");
+  assert.deepEqual(s.positions, [7, 8, 9, 10]);
+  assert.deepEqual(snippet("Kind Regards", ["re*ds"]).positions, [5, 6, 10, 11]);
+});

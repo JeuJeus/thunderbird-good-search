@@ -173,3 +173,17 @@ test("refines: has: filters must be kept unchanged", () => {
   assert.equal(r("xy", "has:attachment x"), false);
   assert.equal(r("-has:attachment x", "has:attachment x"), false);
 });
+
+test("* makes a wildcard term with its literal segments; stars alone are dropped", () => {
+  assert.deepEqual(parseQuery("inv*2025").terms, [term("inv*2025", { wildcard: true, segments: ["inv", "2025"] })]);
+  assert.deepEqual(parseQuery("from:*@Example.com").terms, [
+    term("*@example.com", { field: "author", raw: "*@Example.com", wildcard: true, segments: ["@example.com"] }),
+  ]);
+  assert.deepEqual(parseQuery("* **").terms, []);
+});
+
+test("refines: a wildcard term only narrows when it stays the same", () => {
+  assert.equal(r("inv*2025 x", "inv*2025"), true);
+  assert.equal(r("inv*2025", "inv*202"), false);
+  assert.equal(r("inv*2025", "inv"), false);
+});
