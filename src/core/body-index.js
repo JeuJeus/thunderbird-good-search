@@ -72,7 +72,11 @@ export const wildcardTester = ({ segments, anchored, open }, whole = false) => {
   return (token) => pattern.test(token);
 };
 
-export const createBodyIndex = () => {
+/** Compact once at least this many documents are removed (and they are at least half of all). */
+export const COMPACT_AFTER = 10_000;
+
+/** `compactAfter`: see COMPACT_AFTER; tests set it lower. */
+export const createBodyIndex = ({ compactAfter = COMPACT_AFTER } = {}) => {
   const tokenIds = new Map();
   const tokens = [];
   const postings = [];
@@ -100,10 +104,40 @@ export const createBodyIndex = () => {
     return true;
   };
 
-  /** Drop removed documents from the postings once they make up most of them. */
+  /**
+   * Once removed documents (deleted, or replaced by a newer read of their text)
+   * make up half of all, renumber the rest from 0 and drop the removed ones from
+   * the postings, and the words no document has left from the vocabulary.
+   * Otherwise their slots would grow every per-query array for the whole session.
+   */
   const compact = () => {
-    if (removed < 10_000 || removed < docs.size) return;
-    for (let id = 0; id < postings.length; id++) postings[id] = postings[id].filter((doc) => keys[doc] !== null);
+    if (removed < compactAfter || removed < docs.size) return;
+    const renumbered = new Int32Array(keys.length).fill(-1);
+    let next = 0;
+    for (let doc = 0; doc < keys.length; doc++) {
+      if (keys[doc] === null) continue;
+      renumbered[doc] = next;
+      keys[next] = keys[doc];
+      attached[next] = attached[doc];
+      docs.set(keys[next], next);
+      next++;
+    }
+    keys.length = next;
+    attached.length = next;
+
+    const oldTokens = tokens.splice(0);
+    const oldPostings = postings.splice(0);
+    tokenIds.clear();
+    for (let id = 0; id < oldTokens.length; id++) {
+      const list = [];
+      for (const doc of oldPostings[id]) if (renumbered[doc] >= 0) list.push(renumbered[doc]);
+      if (list.length === 0) continue;
+      tokenIds.set(oldTokens[id], tokens.length);
+      tokens.push(oldTokens[id]);
+      postings.push(list);
+    }
+    // Cached token ids point into the old vocabulary.
+    tokenCache = new Map();
     removed = 0;
   };
 
@@ -209,6 +243,7 @@ export const createBodyIndex = () => {
           postings[id].push(doc);
         }
       }
+      compact();
       changed();
     },
 

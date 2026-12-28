@@ -136,3 +136,27 @@ test("cached prefix and wildcard lookups pick up words added later", () => {
   assert.deepEqual(docsOf("rad reg"), ["c"]);
   assert.deepEqual(docsOf("rad rad"), ["a", "b", "c"]);
 });
+
+test("removed and replaced documents are compacted away: numbers, postings and words", () => {
+  const index = createBodyIndex({ compactAfter: 2 });
+  index.addAll([
+    ["a", ["alpha", "shared"], []],
+    ["b", ["beta", "shared"], ["x.pdf"]],
+    ["c", ["gamma", "shared"], []],
+  ]);
+  // Reading a text again replaces its document: the old slot is removed.
+  index.addAll([["a", ["alpha", "again", "shared"], []]]);
+  index.removeAll(["c"]);
+  // 2 removed of 4 slots: compacted, so per-query arrays have one entry per live document.
+  const set = index.match({ value: "shared" });
+  assert.equal(set.length, 2);
+  assert.deepEqual(docsOf(index, set).sort(), ["a", "b"]);
+  assert.deepEqual(docsOf(index, index.match({ value: "again" })), ["a"]);
+  assert.equal(index.match({ value: "gamma" }), null, "words of removed documents are gone");
+  assert.equal(index.hasAttachments(index.docOf("b")), true);
+  assert.equal(index.hasAttachments(index.docOf("a")), false);
+  assert.deepEqual(index.keys().sort(), ["a", "b"]);
+  // Prefix lookups cached before compaction still work after it.
+  index.addAll([["d", ["alphabet"], []]]);
+  assert.deepEqual(docsOf(index, index.match({ value: "alp" })).sort(), ["a", "d"]);
+});
