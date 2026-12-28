@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+const PAGE = 10;
+
+const CTRL_MOVES = { n: 1, j: 1, p: -1, k: -1 };
+const PLAIN_MOVES = { ArrowDown: 1, ArrowUp: -1, PageDown: PAGE, PageUp: -PAGE };
+
+/** Map a keydown event to a popup action, or null to let the input handle it. */
+export const actionForKey = ({ key, ctrlKey, shiftKey, altKey, metaKey }) => {
+  if (key in PLAIN_MOVES && !ctrlKey && !altKey && !metaKey) return { type: "move", delta: PLAIN_MOVES[key] };
+  if (ctrlKey && !altKey && !metaKey && key.toLowerCase() in CTRL_MOVES) {
+    return { type: "move", delta: CTRL_MOVES[key.toLowerCase()] };
+  }
+  if (key === "Enter") {
+    const mode = ctrlKey || metaKey ? "window" : shiftKey ? "tab" : "folder";
+    return { type: "open", mode };
+  }
+  if (key === "Escape") return { type: "close" };
+  return null;
+};
+
+/** The selection after moving by `delta` in a list of `count` items; -1 for an empty list. */
+export const moveSelection = (current, delta, count) =>
+  count === 0 ? -1 : Math.min(count - 1, Math.max(0, current + delta));

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+const joinAddresses = (...lists) => lists.flat().filter(Boolean).join(", ");
+
+/** Map a Thunderbird MessageHeader onto the plain record the index stores. */
+export const toRecord = (header) => ({
+  id: header.id,
+  headerMessageId: header.headerMessageId ?? "",
+  subject: header.subject ?? "",
+  author: header.author ?? "",
+  recipients: joinAddresses(header.recipients ?? [], header.ccList ?? [], header.bccList ?? []),
+  date: header.date ? new Date(header.date).getTime() : 0,
+  read: Boolean(header.read),
+  flagged: Boolean(header.flagged),
+  folderId: header.folder?.id,
+  accountId: header.folder?.accountId,
+  folder: (header.folder?.path ?? "").replace(/^\/+/, ""),
+});

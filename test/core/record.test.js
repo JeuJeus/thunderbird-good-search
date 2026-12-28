@@ -1,0 +1,42 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { toRecord } from "../../src/core/record.js";
+
+const header = {
+  id: 42,
+  headerMessageId: "abc@example.com",
+  subject: "Invoice March",
+  author: "Ann <ann@example.com>",
+  recipients: ["bob@example.com"],
+  ccList: ["Cy <cy@example.com>"],
+  bccList: [],
+  date: new Date("2026-03-01T10:00:00Z"),
+  read: false,
+  flagged: true,
+  folder: { id: "acc1://INBOX/Work", accountId: "acc1", name: "Work", path: "/INBOX/Work" },
+};
+
+test("maps a MessageHeader onto a plain, serializable record", () => {
+  assert.deepEqual(toRecord(header), {
+    id: 42,
+    headerMessageId: "abc@example.com",
+    subject: "Invoice March",
+    author: "Ann <ann@example.com>",
+    recipients: "bob@example.com, Cy <cy@example.com>",
+    date: Date.parse("2026-03-01T10:00:00Z"),
+    read: false,
+    flagged: true,
+    folderId: "acc1://INBOX/Work",
+    accountId: "acc1",
+    folder: "INBOX/Work",
+  });
+});
+
+test("tolerates missing optional fields", () => {
+  const record = toRecord({ id: 1, folder: { id: "f", path: "/" } });
+  assert.equal(record.subject, "");
+  assert.equal(record.author, "");
+  assert.equal(record.recipients, "");
+  assert.equal(record.date, 0);
+  assert.equal(record.folder, "");
+});
