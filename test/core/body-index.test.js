@@ -115,3 +115,21 @@ test("typing on a wildcard word narrows the previous matches to the same result 
   for (const value of ["*ga", "*gar", "*gard"]) assert.deepEqual(docs(typed, value), docs(build(), value), value);
   assert.deepEqual(docs(typed, "*gard"), ["a", "c"]);
 });
+
+test("cached prefix and wildcard lookups pick up words added later", () => {
+  const index = createBodyIndex();
+  index.addAll([["a", ["radon"]]]);
+  const docsOf = (value) => {
+    const set = index.match({ value });
+    return set ? ["a", "b", "c"].filter((key) => set[index.docOf(key)] === 1) : [];
+  };
+  assert.deepEqual(docsOf("rad"), ["a"]);
+  assert.deepEqual(docsOf("*ado"), ["a"]);
+  index.addAll([["b", ["radar"]], ["c", ["radio", "regard"]]]);
+  assert.deepEqual(docsOf("rad"), ["a", "b", "c"]);
+  assert.deepEqual(docsOf("radi"), ["c"]);
+  assert.deepEqual(docsOf("*ado"), ["a"]);
+  assert.deepEqual(docsOf("*ad"), ["a", "b", "c"]);
+  assert.deepEqual(docsOf("rad reg"), ["c"]);
+  assert.deepEqual(docsOf("rad rad"), ["a", "b", "c"]);
+});

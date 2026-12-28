@@ -16,7 +16,7 @@ export const MIN_TOKEN_LENGTH = 2;
 export const MAX_TOKEN_LENGTH = 40;
 export const MAX_TOKENS_PER_DOCUMENT = 4000;
 const MATCH_CACHE_SIZE = 64;
-const PREFIX_CACHE_SIZE = 256;
+const TOKEN_CACHE_SIZE = 256;
 
 /** The distinct normalized words of `text`, in order of first appearance. */
 export const tokenize = (text) => {
@@ -81,8 +81,8 @@ export const createBodyIndex = () => {
   let removed = 0;
   let version = 0;
   let matchCache = new Map();
-  let prefixCache = new Map();
-  let prefixVocabulary = 0;
+  // Token ids per prefix or wildcard word: {ids, test, upTo}, `upTo` the vocabulary size covered.
+  let tokenCache = new Map();
 
   const changed = () => {
     version++;
@@ -106,60 +106,69 @@ export const createBodyIndex = () => {
     removed = 0;
   };
 
-  /** Drop the token lookup cache when the vocabulary grew or the cache is full. */
-  const checkPrefixCache = () => {
-    if (prefixVocabulary !== tokens.length || prefixCache.size >= PREFIX_CACHE_SIZE) {
-      prefixCache = new Map();
-      prefixVocabulary = tokens.length;
-    }
-  };
-
-  const tokensWithPrefix = (prefix) => {
-    checkPrefixCache();
-    let ids = prefixCache.get(prefix);
-    if (ids) return ids;
-    // Narrow the list of a cached shorter prefix instead of the whole vocabulary.
-    let base = null;
-    for (let length = prefix.length - 1; length > 0 && !base; length--) base = prefixCache.get(prefix.slice(0, length));
-    ids = [];
-    if (base) {
-      for (const id of base) if (tokens[id].startsWith(prefix)) ids.push(id);
-    } else {
-      for (let id = 0; id < tokens.length; id++) if (tokens[id].startsWith(prefix)) ids.push(id);
-    }
-    prefixCache.set(prefix, ids);
-    return ids;
+  /** The cached token ids for `key`, brought up to date with the tokens added since; or null. */
+  const cachedIds = (key) => {
+    const entry = tokenCache.get(key);
+    if (!entry) return null;
+    for (let id = entry.upTo; id < tokens.length; id++) if (entry.test(tokens[id])) entry.ids.push(id);
+    entry.upTo = tokens.length;
+    return entry.ids;
   };
 
   /**
-   * Tokens matching a wildcard word, cached like prefixes. Without an end anchor,
-   * a shorter word (as typed) matches a superset, so while the user types on,
-   * only the tokens of the shorter one are tested, not the whole vocabulary.
+   * The ids of the tokens passing `test`, cached under `key`. `wider` lists keys
+   * whose tokens are a superset (shorter prefixes), longest first: the first
+   * one cached is narrowed down instead of scanning the whole vocabulary, so
+   * each keystroke only tests the tokens of the one before.
    */
-  const tokensMatching = (wild, whole) => {
-    checkPrefixCache();
-    const ended = whole && !wild.open;
-    const keyOf = (source) => `\u0001${ended ? 1 : 0}${source}`;
-    let ids = prefixCache.get(keyOf(wild.source));
-    if (ids) return ids;
+  const tokensPassing = (key, test, wider) => {
+    const hit = cachedIds(key);
+    if (hit) return hit;
     let base = null;
-    for (let length = wild.source.length - 1; !ended && length > 1 && !base; length--) {
-      base = prefixCache.get(keyOf(wild.source.slice(0, length)));
-    }
-    const test = wildcardTester(wild, whole);
-    ids = [];
+    for (const widerKey of wider) if ((base = cachedIds(widerKey))) break;
+    const ids = [];
     if (base) {
       for (const id of base) if (test(tokens[id])) ids.push(id);
     } else {
       for (let id = 0; id < tokens.length; id++) if (test(tokens[id])) ids.push(id);
     }
-    prefixCache.set(keyOf(wild.source), ids);
+    if (tokenCache.size >= TOKEN_CACHE_SIZE) tokenCache = new Map();
+    tokenCache.set(key, { ids, test, upTo: tokens.length });
     return ids;
   };
 
-  const markAll = (ids, size) => {
-    const set = new Uint8Array(size);
-    for (const id of ids) for (const doc of postings[id]) set[doc] = 1;
+  /** `text.slice(0, n)` for n from `text.length - 1` down to `min`. */
+  const shorter = function* (text, min, keyOf = (piece) => piece) {
+    for (let length = text.length - 1; length >= min; length--) yield keyOf(text.slice(0, length));
+  };
+
+  const tokensWithPrefix = (prefix) => tokensPassing(prefix, (token) => token.startsWith(prefix), shorter(prefix, 1));
+
+  /**
+   * Tokens matching a wildcard word. Without an end anchor, a shorter word (as
+   * typed) matches a superset, so while the user types on, only the tokens of
+   * the shorter one are tested.
+   */
+  const tokensMatching = (wild, whole) => {
+    const ended = whole && !wild.open;
+    const keyOf = (source) => `\u0001${ended ? 1 : 0}${source}`;
+    return tokensPassing(keyOf(wild.source), wildcardTester(wild, whole), ended ? [] : shorter(wild.source, 2, keyOf));
+  };
+
+  /**
+   * The documents containing a token of every list in `lists`, as a set indexed
+   * by document number (1 = in it). One counter per document: list i moves it
+   * from i to i + 1, so it reaches the end only if every list has it.
+   */
+  const intersect = (lists) => {
+    const set = lists.length < 255 ? new Uint8Array(keys.length) : new Uint16Array(keys.length);
+    for (let i = 0; i < lists.length; i++) {
+      for (const id of lists[i]) {
+        const docs = postings[id];
+        for (let k = 0; k < docs.length; k++) if (set[docs[k]] === i) set[docs[k]] = i + 1;
+      }
+    }
+    if (lists.length !== 1) for (let doc = 0; doc < set.length; doc++) set[doc] = set[doc] === lists.length ? 1 : 0;
     return set;
   };
 
@@ -220,27 +229,21 @@ export const createBodyIndex = () => {
       const cacheKey = `${exact ? '"' : ""}${value}`;
       if (matchCache.has(cacheKey)) return matchCache.get(cacheKey);
       const words = bodyWords(value);
-      let set = null;
+      const lists = [];
       for (let i = 0; i < words.length; i++) {
         const whole = exact && i < words.length - 1;
         const { word } = words[i];
-        const id = whole && word !== undefined ? tokenIds.get(word) : undefined;
-        const ids =
-          word === undefined
-            ? tokensMatching(words[i], whole)
-            : whole
-              ? id === undefined
-                ? []
-                : [id]
-              : tokensWithPrefix(word);
+        let ids;
+        if (word === undefined) ids = tokensMatching(words[i], whole);
+        else if (!whole) ids = tokensWithPrefix(word);
+        else ids = tokenIds.has(word) ? [tokenIds.get(word)] : [];
         if (ids.length === 0) {
-          set = null;
+          lists.length = 0;
           break;
         }
-        const next = markAll(ids, keys.length);
-        if (set) for (let doc = 0; doc < set.length; doc++) set[doc] &= next[doc];
-        else set = next;
+        lists.push(ids);
       }
+      const set = lists.length ? intersect(lists) : null;
       if (matchCache.size >= MATCH_CACHE_SIZE) matchCache = new Map();
       matchCache.set(cacheKey, set);
       return set;
