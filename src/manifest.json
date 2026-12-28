@@ -20,13 +20,12 @@
   },
   "action": {
     "default_title": "Good Search",
-    "default_icon": "icons/icon.svg",
-    "default_popup": "popup/popup.html"
+    "default_icon": "icons/icon.svg"
   },
   "commands": {
-    "_execute_action": {
+    "open-search": {
       "suggested_key": {
-        "default": "Ctrl+Shift+Space"
+        "default": "Alt+Shift+Space"
       },
       "description": "Open Good Search"
     }

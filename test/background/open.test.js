@@ -48,3 +48,27 @@ test("'tab' and 'window' open the message on its own", async () => {
     assert.deepEqual(api.calls, [["messageDisplay.open", { messageId: 42, location, active: true }]]);
   }
 });
+
+test("with a window id, 'folder' uses that window's mail tab and focuses it", async () => {
+  const api = fakeApi();
+  api.windows = { update: async (id, props) => api.calls.push(["windows.update", id, props]) };
+  await openMessage(api, 42, "folder", 3);
+  assert.deepEqual(api.calls, [
+    ["mailTabs.query", { windowId: 3 }],
+    ["tabs.update", 7, { active: true }],
+    ["setSelectedMessages", 7, [42]],
+    ["windows.update", 3, { focused: true }],
+  ]);
+});
+
+test("with a window id, 'tab' opens there; 'window' ignores it", async () => {
+  const api = fakeApi();
+  api.windows = { update: async (id, props) => api.calls.push(["windows.update", id, props]) };
+  await openMessage(api, 42, "tab", 3);
+  await openMessage(api, 43, "window", 3);
+  assert.deepEqual(api.calls, [
+    ["messageDisplay.open", { messageId: 42, location: "tab", active: true, windowId: 3 }],
+    ["windows.update", 3, { focused: true }],
+    ["messageDisplay.open", { messageId: 43, location: "window", active: true }],
+  ]);
+});

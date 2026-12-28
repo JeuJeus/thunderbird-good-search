@@ -23,7 +23,8 @@
 
 body {
   margin: 0;
-  width: 640px;
+  height: 100vh;
+  overflow: hidden;
   font: message-box;
   font-size: 13px;
   color: var(--fg);
@@ -51,7 +52,8 @@ header { padding: 10px; border-bottom: 1px solid var(--line); }
   list-style: none;
   margin: 0;
   padding: 4px 0;
-  height: 440px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 

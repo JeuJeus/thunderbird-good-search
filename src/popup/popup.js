@@ -85,9 +85,11 @@ const select = (index) => {
 const open = async (index, mode) => {
   const hit = state.results[index];
   if (!hit) return;
+  // The background closes this window, then opens the message in the window below.
   await api.runtime.sendMessage({ type: "open", id: hit.record.id, mode });
-  window.close();
 };
+
+const close = () => api.runtime.sendMessage({ type: "close" }).catch(() => window.close());
 
 const runSearch = () => {
   localStorage.setItem(LAST_QUERY, input.value);
@@ -116,7 +118,7 @@ input.addEventListener("keydown", (event) => {
   event.preventDefault();
   if (action.type === "move") select(moveSelection(state.selected, action.delta, state.results.length));
   else if (action.type === "open") open(state.selected, action.mode);
-  else if (action.type === "close") window.close();
+  else if (action.type === "close") close();
 });
 
 // Start where the user left off, with the old query selected so typing replaces it.

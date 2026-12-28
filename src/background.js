@@ -8,6 +8,7 @@ import { createIndexService } from "./background/service.js";
 import { createSearchEndpoint, STATUS_THROTTLE_MS } from "./background/endpoint.js";
 import { createIdbStore, createSessionMarker } from "./background/store.js";
 import { openMessage } from "./background/open.js";
+import { createOverlay } from "./background/overlay.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 
@@ -21,11 +22,23 @@ const ready = service.start();
 
 const endpoint = createSearchEndpoint({ service, ready, statusThrottleMs: STATUS_THROTTLE_MS });
 
+const overlay = createOverlay({ api, url: api.runtime.getURL("popup/popup.html") });
+overlay.register();
+
+api.action.onClicked.addListener(() => overlay.toggle());
+api.commands.onCommand.addListener((command) => {
+  if (command === "open-search") overlay.toggle();
+});
+
 api.runtime.onConnect.addListener((port) => {
   if (port.name === "search") endpoint.connect(port);
 });
 
 api.runtime.onMessage.addListener((message) => {
-  if (message?.type === "open") return openMessage(api, message.id, message.mode);
+  if (message?.type === "open") {
+    const windowId = overlay.parentWindowId();
+    return overlay.close().then(() => openMessage(api, message.id, message.mode, windowId));
+  }
+  if (message?.type === "close") return overlay.close();
   return undefined;
 });

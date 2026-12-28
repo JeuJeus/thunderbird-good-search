@@ -2,7 +2,7 @@
 
 A Thunderbird extension (MailExtension, Manifest V3) that makes search better. Requires Thunderbird 128 or newer.
 
-Press **Ctrl+Shift+Space** (or click the toolbar button), start typing, and get ranked, highlighted results across all accounts and folders as you type, fuzzy like fzf or VS Code's quick open.
+Press **Alt+Shift+Space** (or click the toolbar button) to open a search box centered over the Thunderbird window. Start typing and get ranked, highlighted results across all accounts and folders as you type, fuzzy like fzf or VS Code's quick open.
 
 ## Usage
 
@@ -25,7 +25,7 @@ Matching ignores case and accents (`muller` finds `Müller`). Results rank by ma
 | `Enter` / click | show the message in its folder |
 | `Shift+Enter` / middle-click | open it in a tab |
 | `Ctrl+Enter` | open it in a window |
-| `Esc` | close |
+| `Esc` | close (so does clicking anywhere outside the box) |
 
 Change the shortcut in the Add-ons Manager: gear icon → **Manage Extension Shortcuts**. It works in any Thunderbird window, but not system-wide: extensions cannot register OS-level hotkeys.
 
@@ -39,7 +39,7 @@ Change the shortcut in the Add-ons Manager: gear icon → **Manage Extension Sho
 
 - `src/core/`: pure functions, with no Thunderbird APIs: normalization, fuzzy matching, the query language, ranking, display formatting.
 - `src/background/`: the index service, crawler, live updates, storage and message opening. Thunderbird's API is injected, so tests use fakes (`test/fakes/`).
-- `src/popup/`: the search UI.
+- `src/popup/`: the search UI. The background opens it as a popup window centered over the current Thunderbird window (`src/background/overlay.js`).
 
 ## Development
 
@@ -59,7 +59,7 @@ node scripts/bench.js 100000
 
 1. Open Thunderbird and go to **Tools → Developer Tools → Debug Add-ons**. You can also open the Add-ons Manager, click the gear icon and choose **Debug Add-ons**.
 2. Click **Load Temporary Add-on…** and pick `src/manifest.json`.
-3. A "Good Search" button now shows up in the toolbar. Click it to open the popup.
+3. A "Good Search" button now shows up in the toolbar. Click it, or press Alt+Shift+Space, to open the search window.
 4. On the extension's entry on the debug page, click **Inspect** to open DevTools for the background script (console, debugger, network).
 5. After you change something, click **Reload** on the same entry.
 
