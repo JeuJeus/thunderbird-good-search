@@ -7,6 +7,25 @@
   </head>
   <body>
     <h1>Good Search</h1>
+    <h2>Opening</h2>
+    <p>
+      Shortcut: <kbd id="shortcut">…</kbd>
+      <button type="button" id="change-shortcut" hidden>Change…</button>
+      <span id="shortcut-hint" class="hint" hidden
+        >Change it under Add-ons Manager → gear → <strong>Manage Extension Shortcuts</strong>.</span
+      >
+    </p>
+    <fieldset id="open-mode">
+      <legend>Enter and a click on a result</legend>
+      <label><input type="radio" name="open-mode" value="folder" /> show it in its folder</label>
+      <label><input type="radio" name="open-mode" value="tab" /> open it in a tab</label>
+      <label><input type="radio" name="open-mode" value="window" /> open it in a window</label>
+    </fieldset>
+    <p class="hint">
+      <kbd>Shift+Enter</kbd> opens in a tab, <kbd>Ctrl+Enter</kbd> in a window. The one matching your choice above shows
+      the message in its folder instead.
+    </p>
+    <h2>Accounts and folders</h2>
     <p class="hint">
       Choose what is searched. <strong>Search</strong> off leaves an account or folder out completely.
       <strong>Text</strong> off still finds its mail by subject, sender and recipients, but never reads the message

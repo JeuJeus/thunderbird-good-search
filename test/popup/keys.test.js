@@ -46,3 +46,10 @@ test("Tab completes; Alt+arrows choose the suggestion", () => {
   assert.deepEqual(actionForKey(key("ArrowDown", { altKey: true })), { type: "suggestion", delta: 1 });
   assert.deepEqual(actionForKey(key("ArrowUp", { altKey: true })), { type: "suggestion", delta: -1 });
 });
+
+test("Enter follows the default open mode; its modifier then shows the folder", () => {
+  assert.deepEqual(actionForKey(key("Enter"), "tab"), { type: "open", mode: "tab" });
+  assert.deepEqual(actionForKey(key("Enter", { shiftKey: true }), "tab"), { type: "open", mode: "folder" });
+  assert.deepEqual(actionForKey(key("Enter", { ctrlKey: true }), "tab"), { type: "open", mode: "window" });
+  assert.deepEqual(actionForKey(key("Enter", { ctrlKey: true }), "window"), { type: "open", mode: "folder" });
+});

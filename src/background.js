@@ -12,7 +12,7 @@ import { openMessage, parseOpenRequest, messageExists } from "./background/open.
 import { createOverlay } from "./background/overlay.js";
 import { createLabeler } from "./background/labels.js";
 import { createBadge } from "./background/badge.js";
-import { SETTINGS_KEY, normalizeSettings, isSearched, isTextRead } from "./core/settings.js";
+import { SETTINGS_KEY, normalizeSettings, sameExclusions, isSearched, isTextRead } from "./core/settings.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 
@@ -50,7 +50,10 @@ badge.flush();
 
 api.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local" || !(SETTINGS_KEY in changes)) return;
+  const previous = settings;
   settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
+  // Other settings (the open mode) do not touch the index.
+  if (sameExclusions(previous, settings)) return;
   await ready;
   await service.refilter();
   await bodiesStarted;

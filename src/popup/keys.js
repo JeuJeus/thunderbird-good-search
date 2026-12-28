@@ -5,15 +5,21 @@ const PAGE = 10;
 const CTRL_MOVES = { n: 1, j: 1, p: -1, k: -1 };
 const PLAIN_MOVES = { ArrowDown: 1, ArrowUp: -1, PageDown: PAGE, PageUp: -PAGE };
 
-/** Map a keydown event to a popup action, or null to let the input handle it. */
-export const actionForKey = ({ key, ctrlKey, shiftKey, altKey, metaKey }) => {
+import { resolveOpenMode } from "../core/settings.js";
+
+/**
+ * Map a keydown event to a popup action, or null to let the input handle it.
+ * Enter opens in `openMode` (the user's default); Shift+Enter in a tab,
+ * Ctrl+Enter in a window, or in the folder when that is the default.
+ */
+export const actionForKey = ({ key, ctrlKey, shiftKey, altKey, metaKey }, openMode = "folder") => {
   if (key in PLAIN_MOVES && !ctrlKey && !altKey && !metaKey) return { type: "move", delta: PLAIN_MOVES[key] };
   if (ctrlKey && !altKey && !metaKey && key.toLowerCase() in CTRL_MOVES) {
     return { type: "move", delta: CTRL_MOVES[key.toLowerCase()] };
   }
   if (key === "Enter") {
-    const mode = ctrlKey || metaKey ? "window" : shiftKey ? "tab" : "folder";
-    return { type: "open", mode };
+    const requested = ctrlKey || metaKey ? "window" : shiftKey ? "tab" : null;
+    return { type: "open", mode: resolveOpenMode(requested, openMode) };
   }
   if (key === "Escape") return { type: "close" };
   // Suggestions: Tab takes the highlighted one, Alt+arrows move the highlight.

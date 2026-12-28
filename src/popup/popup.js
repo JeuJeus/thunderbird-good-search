@@ -3,6 +3,7 @@
 import { actionForKey, moveSelection } from "./keys.js";
 import { segments, displayAuthor, displayPlace, displayTags, accountColors, formatDate } from "../core/display.js";
 import { TAG_SEPARATOR } from "../core/record.js";
+import { SETTINGS_KEY, normalizeSettings, resolveOpenMode } from "../core/settings.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 const LAST_QUERY = "good-search:last-query";
@@ -12,6 +13,22 @@ const input = document.getElementById("query");
 const list = document.getElementById("results");
 const statusLine = document.getElementById("status");
 const suggestionList = document.getElementById("suggestions");
+
+// Where Enter and a click open a result (settings); the footer says what each key does.
+let openMode = "folder";
+const HINTS = { folder: "show", tab: "tab", window: "window" };
+const showOpenHints = () => {
+  document.getElementById("hint-enter").textContent = HINTS[resolveOpenMode(null, openMode)];
+  document.getElementById("hint-shift").textContent = HINTS[resolveOpenMode("tab", openMode)];
+  document.getElementById("hint-ctrl").textContent = HINTS[resolveOpenMode("window", openMode)];
+};
+api.storage.local
+  .get(SETTINGS_KEY)
+  .then((stored) => {
+    openMode = normalizeSettings(stored[SETTINGS_KEY]).openMode;
+    showOpenHints();
+  })
+  .catch(() => {});
 
 const suggestions = { seq: 0, start: 0, end: 0, items: [], selected: 0 };
 const state = {
@@ -85,8 +102,8 @@ const resultRow = ({ record, highlights, snippet }, index) => {
   row.id = `result-${index}`;
   row.setAttribute("role", "option");
   row.addEventListener("mousemove", () => select(index));
-  row.addEventListener("click", () => open(index, "folder"));
-  row.addEventListener("auxclick", (event) => event.button === 1 && open(index, "tab"));
+  row.addEventListener("click", () => open(index, resolveOpenMode(null, openMode)));
+  row.addEventListener("auxclick", (event) => event.button === 1 && open(index, resolveOpenMode("tab", openMode)));
   return row;
 };
 
@@ -258,7 +275,7 @@ input.addEventListener("keyup", (event) => {
 });
 input.addEventListener("click", requestSuggestions);
 input.addEventListener("keydown", (event) => {
-  const action = actionForKey(event);
+  const action = actionForKey(event, openMode);
   if (!action) return;
   event.preventDefault();
   if (action.type === "move") select(moveSelection(state.selected, action.delta, state.results.length));

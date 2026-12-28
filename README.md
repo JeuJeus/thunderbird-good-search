@@ -30,19 +30,23 @@ Press **Alt+Shift+Space** or click the toolbar button. While indexing, the butto
 - Each result shows its account, marked with a color dot per account.
 - Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.
 
-| Key                                       | Action              |
-| ----------------------------------------- | ------------------- |
-| `↑` `↓` `Ctrl+N/P` `Ctrl+J/K` `PgUp/PgDn` | move                |
-| `Enter` / click                           | show in its folder  |
-| `Shift+Enter` / middle-click              | open in a tab       |
-| `Ctrl+Enter`                              | open in a window    |
-| `Tab` / click a suggestion                | complete            |
-| `Alt+↑` `Alt+↓`                           | choose a suggestion |
-| `Esc` / click outside                     | close               |
+| Key                                       | Action                                         |
+| ----------------------------------------- | ---------------------------------------------- |
+| `↑` `↓` `Ctrl+N/P` `Ctrl+J/K` `PgUp/PgDn` | move                                           |
+| `Enter` / click                           | show in its folder, or open as set in Settings |
+| `Shift+Enter` / middle-click              | open in a tab                                  |
+| `Ctrl+Enter`                              | open in a window                               |
+| `Tab` / click a suggestion                | complete                                       |
+| `Alt+↑` `Alt+↓`                           | choose a suggestion                            |
+| `Esc` / click outside                     | close                                          |
 
 ## Settings
 
-Open **Settings** in the search window's footer. Per account and folder (inherited by subfolders):
+Open **Settings** in the search window's footer.
+
+- **Opening:** shows the shortcut, and sets what `Enter` and a click do: show in folder, open in a tab or a window. `Shift`/`Ctrl+Enter` matching that choice show the folder instead.
+
+Per account and folder (inherited by subfolders):
 
 - **Search** off: not indexed, never found.
 - **Text** off: found by its headers, but the message text is never read.

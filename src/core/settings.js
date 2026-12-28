@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// User settings. For now: which accounts and folders to leave out.
-//   {exclusions: [{accountId, path, scope}]}
+// User settings: which accounts and folders to leave out, and how Enter opens a result.
+//   {exclusions: [{accountId, path, scope}], openMode}
 // `path` is a folder path without leading slash ("INBOX/Lists"), or "" for the
 // whole account. An exclusion covers the folder and all its subfolders.
 // `scope` is "search" (not indexed, never found) or "text" (found by its
@@ -13,6 +13,22 @@ export const SETTINGS_KEY = "settings";
 
 const SCOPES = new Set(["search", "text"]);
 
+/**
+ * Where Enter and a click open a result: "folder" (show it in its folder),
+ * "tab" or "window". Shift and Ctrl pick tab and window; see resolveOpenMode().
+ */
+export const OPEN_MODES = ["folder", "tab", "window"];
+
+/**
+ * The mode to open in when `requested` (from a modifier key, or null for none)
+ * meets the user's default: the default without a modifier, and "folder" for
+ * the modifier matching the default, so every mode stays one key away.
+ */
+export const resolveOpenMode = (requested, defaultMode = "folder") => {
+  if (!requested) return defaultMode;
+  return requested === defaultMode ? "folder" : requested;
+};
+
 /** Settings in their canonical form, whatever was stored (or nothing). */
 export const normalizeSettings = (raw) => ({
   exclusions: (Array.isArray(raw?.exclusions) ? raw.exclusions : [])
@@ -21,7 +37,11 @@ export const normalizeSettings = (raw) => ({
         e && typeof e.accountId === "string" && (e.path == null || typeof e.path === "string") && SCOPES.has(e.scope),
     )
     .map(({ accountId, path, scope }) => ({ accountId, path: folderPath(path), scope })),
+  openMode: OPEN_MODES.includes(raw?.openMode) ? raw.openMode : "folder",
 });
+
+/** Whether two settings exclude the same: if so, the index need not change. */
+export const sameExclusions = (a, b) => JSON.stringify(a.exclusions) === JSON.stringify(b.exclusions);
 
 const covers = (exclusion, accountId, path) =>
   exclusion.accountId === accountId &&

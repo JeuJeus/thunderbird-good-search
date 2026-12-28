@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { SETTINGS_KEY, normalizeSettings } from "../core/settings.js";
+import { SETTINGS_KEY, normalizeSettings, sameExclusions } from "../core/settings.js";
 import { rowsOf, toggled, visibleRows, exclusionsInside, accountTypeOf } from "./rows.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
@@ -94,11 +94,12 @@ const render = () => {
 };
 
 const save = async (next) => {
+  const reindexes = !sameExclusions(settings, next);
   settings = next;
   render();
   try {
     await api.storage.local.set({ [SETTINGS_KEY]: settings });
-    statusLine.textContent = "Saved. The index updates in the background.";
+    statusLine.textContent = reindexes ? "Saved. The index updates in the background." : "Saved.";
   } catch (error) {
     statusLine.textContent = `Could not save: ${error.message}`;
   }
@@ -108,9 +109,37 @@ api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !(SETTINGS_KEY in changes)) return;
   settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
   render();
+  showOpenMode();
 });
+
+// --- opening: shortcut and default open mode ---------------------------------
+
+const showOpenMode = () => {
+  for (const radio of document.querySelectorAll('input[name="open-mode"]'))
+    radio.checked = radio.value === settings.openMode;
+};
+document.getElementById("open-mode").addEventListener("change", (event) => {
+  if (event.target.name === "open-mode") save({ ...settings, openMode: event.target.value });
+});
+
+const showShortcut = async () => {
+  const commands = await api.commands.getAll().catch(() => []);
+  const shortcut = commands.find((command) => command.name === "open-search")?.shortcut;
+  document.getElementById("shortcut").textContent = shortcut || "none";
+};
+const changeButton = document.getElementById("change-shortcut");
+// Thunderbird versions without openShortcutSettings get directions instead of a button.
+if (api.commands.openShortcutSettings) {
+  changeButton.hidden = false;
+  changeButton.addEventListener("click", () => api.commands.openShortcutSettings());
+} else {
+  document.getElementById("shortcut-hint").hidden = false;
+}
+api.commands.onChanged?.addListener(showShortcut);
+showShortcut();
 
 const [stored, list] = await Promise.all([api.storage.local.get(SETTINGS_KEY), api.accounts.list(true)]);
 settings = normalizeSettings(stored[SETTINGS_KEY]);
 accounts = list;
 render();
+showOpenMode();

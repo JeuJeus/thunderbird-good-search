@@ -119,3 +119,23 @@ span.twisty {
 input:disabled {
   opacity: 0.4;
 }
+
+h2 {
+  margin: 20px 0 8px;
+  font-size: 14px;
+}
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+kbd {
+  font: inherit;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
