@@ -2,7 +2,7 @@
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const COMBINING_MARKS = /\p{M}/gu;
-const ASCII = /^[\x00-\x7f]*$/;
+const ASCII = /^\p{ASCII}*$/u;
 const cache = new Map();
 
 const foldUnit = (unit) => {

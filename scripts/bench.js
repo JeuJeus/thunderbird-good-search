@@ -76,10 +76,9 @@ console.log(`indexed text of ${count} messages (~200 distinct words each) in ${(
 for (const q of ["rad", "radon", "radon regard", "radon reg", '"radon regard"', "ra", "from:anna radon", "zzzq", "invoice"]) {
   const query = parseQuery(q);
   const runs = 5;
-  let total = 0;
   const cold = performance.now();
   body.addAll([["bump", ["bump"]]]); // new version: no cached matches
-  total = search(records, query, { body }).total;
+  let total = search(records, query, { body }).total;
   const coldMs = performance.now() - cold;
   const start = performance.now();
   for (let i = 0; i < runs; i++) total = search(records, query, { body }).total;
