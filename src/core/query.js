@@ -4,7 +4,7 @@
 //   word            fuzzy match in any field
 //   "some phrase"   exact (substring) match
 //   from: f:        author        to: t:      recipients (to, cc, bcc)
-//   subject: s:     subject       in: folder: folder path
+//   subject: s:     subject       in: folder: account and folder path
 //   body: b:        message text only (see body-index.js)
 //   -term           exclude matches
 //   is:unread is:read is:flagged is:starred

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { actionForKey, moveSelection } from "./keys.js";
-import { segments, displayAuthor, formatDate } from "../core/display.js";
+import { segments, displayAuthor, displayPlace, accountColors, formatDate } from "../core/display.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 const LAST_QUERY = "good-search:last-query";
@@ -11,7 +11,7 @@ const input = document.getElementById("query");
 const list = document.getElementById("results");
 const statusLine = document.getElementById("status");
 
-const state = { seq: 0, query: null, results: [], selected: -1, status: null, total: 0 };
+const state = { seq: 0, query: null, results: [], selected: -1, status: null, total: 0, colors: new Map() };
 const port = api.runtime.connect({ name: "search" });
 
 // --- rendering -------------------------------------------------------------
@@ -26,12 +26,26 @@ const el = (tag, className, children = []) => {
 const highlighted = (text, positions) =>
   segments(text, positions).map(({ text: part, match }) => (match ? el("mark", "", [part]) : part));
 
+/** "● Account / Folder", the dot in the account's color. */
+const placeParts = (record, positions) => {
+  const { account, folder } = displayPlace(record, positions);
+  if (!account.text) return highlighted(folder.text, folder.positions);
+  const dot = el("span", "account-dot");
+  dot.style.setProperty("--account-color", state.colors.get(record.accountId) ?? "var(--muted)");
+  return [
+    dot,
+    el("span", "account", highlighted(account.text, account.positions)),
+    el("span", "sep", [" / "]),
+    ...highlighted(folder.text, folder.positions),
+  ];
+};
+
 const resultRow = ({ record, highlights, snippet }, index) => {
   const author = displayAuthor(record.author, highlights.author);
   const meta = [
     ...highlighted(author.text, author.positions),
     el("span", "sep", [" · "]),
-    ...highlighted(record.folder, highlights.folder),
+    ...placeParts(record, highlights.folder),
   ];
   if (highlights.recipients)
     meta.push(el("span", "sep", [" → "]), ...highlighted(record.recipients, highlights.recipients));
@@ -149,6 +163,15 @@ input.addEventListener("keydown", (event) => {
   else if (action.type === "open") open(state.selected, action.mode);
   else if (action.type === "close") close();
 });
+
+// Account colors follow the accounts' order in the folder pane.
+api.accounts
+  .list(false)
+  .then((accounts) => {
+    state.colors = accountColors(accounts);
+    if (state.query !== null) render();
+  })
+  .catch(() => {});
 
 // Start where the user left off, with the old query selected so typing replaces it.
 input.value = localStorage.getItem(LAST_QUERY) ?? "";

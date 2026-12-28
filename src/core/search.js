@@ -3,6 +3,7 @@
 import { normalize } from "./normalize.js";
 import { fuzzyScore, exactScore, fuzzyMatch, exactMatch, isSubsequence, NO_MATCH } from "./fuzzy.js";
 import { createTopK } from "./top-k.js";
+import { placeOf } from "./record.js";
 
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"];
 
@@ -14,12 +15,15 @@ const DAY_MS = 86_400_000;
 
 const FIELD_SEPARATOR = "\u0001";
 
-/** Attach the normalized search text of every field (and of all of them, for prefiltering) to a record. */
+/**
+ * Attach the normalized search text of every field (and of all of them, for prefiltering) to a record.
+ * The folder field holds the account name too ("work/inbox"), so `in:` finds either.
+ */
 export const prepare = (record) => {
   const subject = normalize(record.subject);
   const author = normalize(record.author);
   const recipients = normalize(record.recipients);
-  const folder = normalize(record.folder);
+  const folder = normalize(placeOf(record));
   const all = [subject, author, recipients, folder].join(FIELD_SEPARATOR);
   return { record, text: { subject, author, recipients, folder, all } };
 };

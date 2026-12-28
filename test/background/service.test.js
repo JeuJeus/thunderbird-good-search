@@ -121,3 +121,32 @@ test("excluded folders are neither crawled nor fed by live events", async () => 
   await service.idle();
   assert.deepEqual(indexedIds(service), [3]);
 });
+
+test("label adds to every record, and relabel applies a change to all of them", async () => {
+  let names = { acc: "Work" };
+  const api = fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox)] } });
+  const store = fakeStore();
+  const service = createIndexService({
+    api,
+    store,
+    session: fakeSession(),
+    label: (r) => ({ ...r, account: names[r.accountId] }),
+    log: () => {},
+  });
+  service.register();
+  await service.start();
+  await service.idle();
+  await api.messages.onNewMailReceived.fire(inbox, api.paginate([header(2, inbox)]));
+  assert.deepEqual(
+    service.index.snapshot().entries.map((e) => e.record.account),
+    ["Work", "Work"],
+  );
+
+  names = { acc: "Office" };
+  await service.relabel();
+  assert.deepEqual(
+    service.index.snapshot().entries.map((e) => e.record.account),
+    ["Office", "Office"],
+  );
+  assert.equal(store.data.get(1).account, "Office");
+});

@@ -30,6 +30,8 @@ const idsOf = (headers) => headers.map((h) => h.id);
 /**
  * `includes({accountId, folder})` tells whether messages of a folder (path
  * without leading slash) are indexed at all; call refilter() when it changes.
+ * `label(record)` returns the record with what headers lack added (the account
+ * name); call relabel() when that changes.
  */
 export const createIndexService = ({
   api,
@@ -37,6 +39,7 @@ export const createIndexService = ({
   session,
   index = createMessageIndex(),
   includes = () => true,
+  label = (record) => record,
   log = console.warn,
 }) => {
   const serially = createQueue();
@@ -52,7 +55,7 @@ export const createIndexService = ({
 
   const upsert = (all) =>
     serially(async () => {
-      const records = all.filter(includes);
+      const records = all.filter(includes).map(label);
       index.upsert(records);
       await store.putAll(records);
       notify();
@@ -128,7 +131,7 @@ export const createIndexService = ({
   const load = () =>
     serially(async () => {
       if (await session.isCurrent()) {
-        index.upsert(await store.loadAll());
+        index.upsert((await store.loadAll()).map(label));
         doneFolders = new Set((await store.getMeta(DONE_FOLDERS)) ?? []);
       } else {
         await store.clear();
@@ -189,6 +192,11 @@ export const createIndexService = ({
         .map(({ record }) => record.id);
       if (rejected.length) await remove(rejected);
       resync();
+    },
+    /** Apply a change of `label` to every indexed message. */
+    async relabel() {
+      await ready;
+      await upsert(index.snapshot().entries.map(({ record }) => record));
     },
     /** Load the stored index; resolves once it is searchable. Crawling goes on in the background. */
     async start() {

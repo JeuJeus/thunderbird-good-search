@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { segments, displayAuthor, formatDate } from "../../src/core/display.js";
+import {
+  segments,
+  displayAuthor,
+  displayPlace,
+  accountColors,
+  ACCOUNT_COLORS,
+  formatDate,
+} from "../../src/core/display.js";
 
 test("segments splits text into matched and unmatched runs", () => {
   assert.deepEqual(segments("invoice", [0, 1, 2, 5]), [
@@ -47,4 +54,24 @@ test("formatDate: future dates are not shown as weekdays", () => {
 
 test("formatDate: a missing date is blank", () => {
   assert.equal(formatDate(0, Date.now()), "");
+});
+
+test("displayPlace splits highlights between account and folder", () => {
+  const place = displayPlace({ account: "Work", folder: "INBOX/Lists" }, [0, 1, 4, 5, 11]);
+  assert.deepEqual(place.account, { text: "Work", positions: [0, 1] });
+  assert.deepEqual(place.folder, { text: "INBOX/Lists", positions: [0, 6] });
+});
+
+test("displayPlace without an account name is the folder alone", () => {
+  const place = displayPlace({ account: "", folder: "INBOX" }, [0]);
+  assert.deepEqual(place.account, { text: "", positions: [] });
+  assert.deepEqual(place.folder, { text: "INBOX", positions: [0] });
+});
+
+test("accountColors gives accounts distinct colors in folder pane order, then repeats", () => {
+  const accounts = Array.from({ length: ACCOUNT_COLORS.length + 1 }, (_, i) => ({ id: `a${i}` }));
+  const colors = accountColors(accounts);
+  assert.equal(new Set([...colors.values()]).size, ACCOUNT_COLORS.length);
+  assert.equal(colors.get("a0"), ACCOUNT_COLORS[0]);
+  assert.equal(colors.get(`a${ACCOUNT_COLORS.length}`), ACCOUNT_COLORS[0]);
 });

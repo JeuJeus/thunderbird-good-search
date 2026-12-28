@@ -113,6 +113,14 @@ header {
 .flag {
   color: #e8a200;
 }
+.account-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--account-color);
+}
 .sep {
   opacity: 0.6;
 }

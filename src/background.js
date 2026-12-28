@@ -21,15 +21,27 @@ const settingsLoaded = api.storage.local
   .then((stored) => (settings = normalizeSettings(stored[SETTINGS_KEY])))
   .catch((error) => console.warn("[good-search] could not load the settings:", error));
 
+// Account names, for result rows and `in:`. Headers only carry the account id.
+let accountNames = new Map();
+const loadAccountNames = async () => {
+  try {
+    accountNames = new Map((await api.accounts.list(false)).map((account) => [account.id, account.name]));
+  } catch (error) {
+    console.warn("[good-search] could not list the accounts:", error);
+  }
+};
+const accountsLoaded = loadAccountNames();
+
 const store = createIdbStore();
 const service = createIndexService({
   api,
   store,
   session: createSessionMarker(api.storage.session),
   includes: (record) => isSearched(settings, record),
+  label: (record) => ({ ...record, account: accountNames.get(record.accountId) ?? "" }),
 });
 service.register();
-const ready = settingsLoaded.then(() => service.start());
+const ready = Promise.all([settingsLoaded, accountsLoaded]).then(() => service.start());
 
 // Message text: indexed in the background once the header index is loaded.
 const bodies = createBodyService({ api, store, headers: service, readsText: (record) => isTextRead(settings, record) });
@@ -43,6 +55,13 @@ api.storage.onChanged.addListener(async (changes, area) => {
   await bodiesStarted;
   await bodies.refilter();
 });
+
+for (const event of [api.accounts.onCreated, api.accounts.onUpdated, api.accounts.onDeleted]) {
+  event.addListener(async () => {
+    await loadAccountNames();
+    await service.relabel();
+  });
+}
 
 const endpoint = createSearchEndpoint({ service, bodies, ready, statusThrottleMs: STATUS_THROTTLE_MS });
 

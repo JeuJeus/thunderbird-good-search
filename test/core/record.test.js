@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toRecord } from "../../src/core/record.js";
+import { toRecord, placeOf } from "../../src/core/record.js";
 
 const header = {
   id: 42,
@@ -39,4 +39,10 @@ test("tolerates missing optional fields", () => {
   assert.equal(record.recipients, "");
   assert.equal(record.date, 0);
   assert.equal(record.folder, "");
+});
+
+test("placeOf puts the account name before the folder path", () => {
+  assert.equal(placeOf({ account: "Work", folder: "INBOX/Lists" }), "Work/INBOX/Lists");
+  assert.equal(placeOf({ account: "", folder: "INBOX" }), "INBOX");
+  assert.equal(placeOf({ folder: "INBOX" }), "INBOX");
 });

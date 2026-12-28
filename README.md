@@ -15,13 +15,14 @@ Press **Alt+Shift+Space** or click the toolbar button.
 | `from:` `f:`                       | sender                                                           |
 | `to:` `t:`                         | recipients (To, Cc, Bcc)                                         |
 | `subject:` `s:`                    | subject                                                          |
-| `in:` `folder:`                    | folder path                                                      |
+| `in:` `folder:`                    | account and folder path: `in:work/inbox`                         |
 | `body:` `b:`                       | message text only                                                |
 | `-word` `-from:noreply`            | exclude                                                          |
 | `is:unread` `is:read` `is:flagged` | message state (`is:starred` = `is:flagged`)                      |
 
 - Case and accents are ignored: `muller` finds `Müller`.
 - Free words need 3+ characters to be looked up in the message text.
+- Each result shows its account, marked with a color dot per account.
 - Header matches and recent mail rank higher. An empty query lists the newest mail.
 
 | Key                                       | Action             |

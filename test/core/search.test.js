@@ -163,3 +163,12 @@ test("messages without indexed text only match on their headers", () => {
   const records = [mid(1, { subject: "radon" }), mid(2, { subject: "x" })];
   assert.deepEqual(ids(run(records, "radon", { body: withBody({}) })), [1]);
 });
+
+test("in: matches the account name, the folder path, or both", () => {
+  const records = [rec(1, { account: "Work", folder: "INBOX" }), rec(2, { account: "Home", folder: "INBOX" })];
+  assert.deepEqual(ids(run(records, "in:work")), [1]);
+  assert.deepEqual(ids(run(records, "in:home/inbox")), [2]);
+  assert.deepEqual(ids(run(records, "in:inbox")), [1, 2]);
+  assert.deepEqual(ids(run(records, "-in:work")), [2]);
+  assert.deepEqual(run(records, "in:work").results[0].highlights.folder, [0, 1, 2, 3]);
+});

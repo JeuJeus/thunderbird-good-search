@@ -13,6 +13,25 @@ export const segments = (text, positions = []) => {
   return runs;
 };
 
+/**
+ * Split a record's place ("Account/INBOX", see record.js placeOf) and the highlight
+ * positions in it into the account name and the folder path.
+ */
+export const displayPlace = ({ account, folder }, positions = []) => {
+  const offset = account ? account.length + 1 : 0;
+  return {
+    account: { text: account ?? "", positions: positions.filter((p) => p < offset - 1) },
+    folder: { text: folder, positions: positions.filter((p) => p >= offset).map((p) => p - offset) },
+  };
+};
+
+// Colors that tell accounts apart, readable in light and dark mode; the most distinct first.
+export const ACCOUNT_COLORS = ["#0a84ff", "#f76b15", "#30a46c", "#8e4ec6", "#e5484d", "#12a594", "#d6409f", "#c99400"];
+
+/** Map of account id to color, by the accounts' order in the folder pane. */
+export const accountColors = (accounts) =>
+  new Map(accounts.map((account, i) => [account.id, ACCOUNT_COLORS[i % ACCOUNT_COLORS.length]]));
+
 const NAME_AND_ADDRESS = /^\s*(.*?)\s*<[^>]*>\s*$/;
 
 /**
