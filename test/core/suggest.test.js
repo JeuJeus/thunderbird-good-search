@@ -59,7 +59,7 @@ test("buildVocabulary counts each value once, most used and recent first", () =>
 });
 
 test("an empty box offers starting points; an empty word after others offers nothing", () => {
-  assert.deepEqual(labels("", 0), ["is:unread", "newer:7d", "has:attachment", "from:", "in:", "tag:"]);
+  assert.deepEqual(labels("", 0), ["from:", "in:", "is:unread", "newer:7d", "has:attachment", "tag:"]);
   assert.deepEqual(labels("ann ", 4), []);
 });
 

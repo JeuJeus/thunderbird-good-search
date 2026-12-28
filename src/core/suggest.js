@@ -16,8 +16,8 @@ import { createTopK } from "./top-k.js";
 /** The keys offered, in the order offered, with what their values are. */
 export const KEYS = [
   { key: "from", detail: "sender", values: "author" },
-  { key: "to", detail: "recipient", values: "recipients" },
   { key: "in", detail: "account or folder", values: "folder" },
+  { key: "to", detail: "recipient", values: "recipients" },
   { key: "tag", detail: "tag", values: "tags" },
   { key: "is", detail: "unread, read, flagged", values: "is" },
   { key: "has", detail: "attachment", values: "has" },
@@ -56,11 +56,11 @@ const STATIC_VALUES = {
 };
 
 const STARTERS = [
+  { insert: "from:", label: "from:", detail: "sender" },
+  { insert: "in:", label: "in:", detail: "account or folder" },
   { insert: "is:unread ", label: "is:unread", detail: "not read yet" },
   { insert: "newer:7d ", label: "newer:7d", detail: "this week" },
   { insert: "has:attachment ", label: "has:attachment", detail: "a file attached" },
-  { insert: "from:", label: "from:", detail: "sender" },
-  { insert: "in:", label: "in:", detail: "account or folder" },
   { insert: "tag:", label: "tag:", detail: "tag" },
 ];
 
