@@ -60,13 +60,18 @@ The extension's source is in `src/`.
 
 ### Tests
 
-Tests use Node's built-in test runner and need no dependencies (Node 20+):
+Tests use Node's built-in test runner and need no dependencies. Linting (ESLint) and formatting (Prettier) need `npm install` first. Node 22+.
 
 ```sh
 npm test            # or: node --test
 npm run test:watch
+npm run lint        # ESLint
+npm run format      # Prettier: rewrite; format:check only reports
+npm run check       # lint, format check and tests, as CI runs them
 node scripts/bench.js 100000
 ```
+
+CI (`.github/workflows/ci.yml`) runs lint, format check, tests and the build on every push to main and every pull request.
 
 ### Loading it into Thunderbird for debugging
 
