@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Good Search",
+  "description": "Better search for Thunderbird.",
+  "version": "0.1.0",
+  "author": "Julius Figge",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "good-search@jeujeus.github.io",
+      "strict_min_version": "128.0"
+    }
+  },
+  "icons": {
+    "32": "icons/icon.svg",
+    "64": "icons/icon.svg"
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_title": "Good Search",
+    "default_icon": "icons/icon.svg",
+    "default_popup": "popup/popup.html"
+  },
+  "permissions": []
+}

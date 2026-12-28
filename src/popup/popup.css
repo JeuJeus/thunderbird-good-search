@@ -1,0 +1,9 @@
+body {
+  font: message-box;
+  min-width: 220px;
+  padding: 0.5rem 1rem;
+}
+h1 {
+  font-size: 1.1rem;
+  margin: 0.25rem 0;
+}

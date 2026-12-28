@@ -8,3 +8,6 @@ out/
 # Claude Code
 .claude/
 CLAUDE.local.md
+
+# Build output
+dist/
