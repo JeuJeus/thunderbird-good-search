@@ -1,24 +1,31 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Good Search</title>
-  <link rel="stylesheet" href="popup.css">
-</head>
-<body>
-  <header>
-    <input id="query" type="search" autocomplete="off" spellcheck="false"
-           placeholder="Search mail — try  from:anna invoice,  is:unread  or  body:iban"
-           aria-label="Search mail" aria-controls="results" aria-activedescendant="">
-  </header>
-  <ul id="results" role="listbox" aria-label="Messages"></ul>
-  <footer>
-    <span id="status" role="status"></span>
-    <span class="hints">
-      <kbd>↵</kbd> show <kbd>⇧↵</kbd> tab <kbd>Ctrl ↵</kbd> window
-      <a href="#" id="settings">Settings</a>
-    </span>
-  </footer>
-  <script type="module" src="popup.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>Good Search</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <input
+        id="query"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Search mail — try  from:anna invoice,  is:unread  or  body:iban"
+        aria-label="Search mail"
+        aria-controls="results"
+        aria-activedescendant=""
+      />
+    </header>
+    <ul id="results" role="listbox" aria-label="Messages"></ul>
+    <footer>
+      <span id="status" role="status"></span>
+      <span class="hints">
+        <kbd>↵</kbd> show <kbd>⇧↵</kbd> tab <kbd>Ctrl ↵</kbd> window
+        <a href="#" id="settings">Settings</a>
+      </span>
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
 </html>

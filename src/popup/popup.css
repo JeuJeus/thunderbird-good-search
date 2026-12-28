@@ -19,7 +19,9 @@
   }
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
@@ -33,7 +35,10 @@ body {
   flex-direction: column;
 }
 
-header { padding: 10px; border-bottom: 1px solid var(--line); }
+header {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
 
 #query {
   width: 100%;
@@ -46,7 +51,9 @@ header { padding: 10px; border-bottom: 1px solid var(--line); }
   color: inherit;
   outline: none;
 }
-#query:focus { border-color: var(--accent); }
+#query:focus {
+  border-color: var(--accent);
+}
 
 #results {
   list-style: none;
@@ -62,13 +69,37 @@ header { padding: 10px; border-bottom: 1px solid var(--line); }
   cursor: default;
   border-left: 3px solid transparent;
 }
-.result[aria-selected="true"] { background: var(--selected); border-left-color: var(--accent); }
+.result[aria-selected="true"] {
+  background: var(--selected);
+  border-left-color: var(--accent);
+}
 
-.line { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
-.subject, .meta { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.unread .subject { font-weight: 600; }
-.date { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.meta { color: var(--muted); font-size: 12px; }
+.line {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+.subject,
+.meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.unread .subject {
+  font-weight: 600;
+}
+.date {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.meta {
+  color: var(--muted);
+  font-size: 12px;
+}
 .snippet {
   flex: 1;
   min-width: 0;
@@ -79,12 +110,24 @@ header { padding: 10px; border-bottom: 1px solid var(--line); }
   font-size: 12px;
   font-style: italic;
 }
-.flag { color: #e8a200; }
-.sep { opacity: 0.6; }
+.flag {
+  color: #e8a200;
+}
+.sep {
+  opacity: 0.6;
+}
 
-mark { background: none; color: var(--mark); font-weight: 700; }
+mark {
+  background: none;
+  color: var(--mark);
+  font-weight: 700;
+}
 
-.empty { padding: 24px 12px; color: var(--muted); text-align: center; }
+.empty {
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+}
 
 footer {
   display: flex;
@@ -101,4 +144,7 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 3px;
 }
-#settings { color: inherit; margin-left: 8px; }
+#settings {
+  color: inherit;
+  margin-left: 8px;
+}

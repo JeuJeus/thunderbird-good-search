@@ -91,7 +91,12 @@ export const createIdbStore = (indexedDB = globalThis.indexedDB) => {
     /** Map of key to text, for the keys that have one. */
     getBodyTexts: async (keys) => {
       const requests = await transaction([BODY_TEXTS], "readonly", (texts) => keys.map((key) => texts.get(key)));
-      return new Map(requests.map((request) => request.result).filter(Boolean).map(({ key, text }) => [key, text]));
+      return new Map(
+        requests
+          .map((request) => request.result)
+          .filter(Boolean)
+          .map(({ key, text }) => [key, text]),
+      );
     },
   };
 };

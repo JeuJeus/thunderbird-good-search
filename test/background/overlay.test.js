@@ -4,7 +4,10 @@ import { createOverlay, centeredOver } from "../../src/background/overlay.js";
 
 const event = () => {
   const listeners = [];
-  return { addListener: (fn) => listeners.push(fn), fire: (...args) => Promise.all(listeners.map((fn) => fn(...args))) };
+  return {
+    addListener: (fn) => listeners.push(fn),
+    fire: (...args) => Promise.all(listeners.map((fn) => fn(...args))),
+  };
 };
 
 const fakeApi = ({ parent = { id: 1, left: 100, top: 50, width: 1200, height: 800 } } = {}) => {

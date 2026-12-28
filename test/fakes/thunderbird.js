@@ -49,7 +49,12 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
   };
 
   // Text parts come from a message's `parts` ([{contentType, content}]) or its `body` (text/plain).
-  const byId = () => new Map(Object.values(messages).flat().map((m) => [m.id, m]));
+  const byId = () =>
+    new Map(
+      Object.values(messages)
+        .flat()
+        .map((m) => [m.id, m]),
+    );
   const textRequests = [];
   const listInlineTextParts = async (id) => {
     textRequests.push(id);
@@ -91,4 +96,6 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
 };
 
 const chunk = (items, size) =>
-  Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size)).map((page) => page.map((m) => ({ ...m })));
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size)).map((page) =>
+    page.map((m) => ({ ...m })),
+  );

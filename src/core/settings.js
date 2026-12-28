@@ -16,7 +16,10 @@ const SCOPES = new Set(["search", "text"]);
 /** Settings in their canonical form, whatever was stored (or nothing). */
 export const normalizeSettings = (raw) => ({
   exclusions: (Array.isArray(raw?.exclusions) ? raw.exclusions : [])
-    .filter((e) => e && typeof e.accountId === "string" && (e.path == null || typeof e.path === "string") && SCOPES.has(e.scope))
+    .filter(
+      (e) =>
+        e && typeof e.accountId === "string" && (e.path == null || typeof e.path === "string") && SCOPES.has(e.scope),
+    )
     .map(({ accountId, path, scope }) => ({ accountId, path: folderPath(path), scope })),
 });
 

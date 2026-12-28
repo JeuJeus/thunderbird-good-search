@@ -28,8 +28,13 @@ const highlighted = (text, positions) =>
 
 const resultRow = ({ record, highlights, snippet }, index) => {
   const author = displayAuthor(record.author, highlights.author);
-  const meta = [...highlighted(author.text, author.positions), el("span", "sep", [" · "]), ...highlighted(record.folder, highlights.folder)];
-  if (highlights.recipients) meta.push(el("span", "sep", [" → "]), ...highlighted(record.recipients, highlights.recipients));
+  const meta = [
+    ...highlighted(author.text, author.positions),
+    el("span", "sep", [" · "]),
+    ...highlighted(record.folder, highlights.folder),
+  ];
+  if (highlights.recipients)
+    meta.push(el("span", "sep", [" → "]), ...highlighted(record.recipients, highlights.recipients));
 
   const row = el("li", `result${record.read ? "" : " unread"}`, [
     el("div", "line", [
@@ -60,7 +65,8 @@ const statusText = ({ status, total, results }) => {
   const count = `${status.messages.toLocaleString()} messages${textProgress(status.text)}`;
   const found = input.value.trim() ? `${total.toLocaleString()} found · ` : "";
   if (status.state === "loading") return "Loading index…";
-  if (status.state === "indexing") return `${found}Indexing… ${count} (${status.foldersDone}/${status.foldersTotal} folders)`;
+  if (status.state === "indexing")
+    return `${found}Indexing… ${count} (${status.foldersDone}/${status.foldersTotal} folders)`;
   return results.length || input.value.trim() ? `${found}${count}` : count;
 };
 

@@ -132,7 +132,9 @@ export const createBodyService = ({
       if (pauseMs) await sleep(pauseMs);
     }
     if (todo.length) {
-      info(`[good-search] read ${todo.length} texts in ${Math.round((Date.now() - started) / 1000)} s; ${failed.size} unreadable this session`);
+      info(
+        `[good-search] read ${todo.length} texts in ${Math.round((Date.now() - started) / 1000)} s; ${failed.size} unreadable this session`,
+      );
     }
     await cleanUp(keys);
   };

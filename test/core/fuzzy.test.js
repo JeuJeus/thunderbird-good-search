@@ -60,7 +60,14 @@ test("exactMatch scores like the equivalent fuzzy match", () => {
 import { fuzzyScore, exactScore, NO_MATCH } from "../../src/core/fuzzy.js";
 
 test("the score-only variants agree with the full matchers", () => {
-  const cases = [["ivc", "invoice"], ["port", "support portal"], ["jd", "john doe"], ["xyz", "invoice"], ["", "x"], ["abc", "a_xxxxx_abc"]];
+  const cases = [
+    ["ivc", "invoice"],
+    ["port", "support portal"],
+    ["jd", "john doe"],
+    ["xyz", "invoice"],
+    ["", "x"],
+    ["abc", "a_xxxxx_abc"],
+  ];
   for (const [p, t] of cases) {
     assert.equal(fuzzyScore(p, t), fuzzyMatch(p, t)?.score ?? NO_MATCH, `fuzzy ${p} / ${t}`);
     assert.equal(exactScore(p, t), exactMatch(p, t)?.score ?? NO_MATCH, `exact ${p} / ${t}`);

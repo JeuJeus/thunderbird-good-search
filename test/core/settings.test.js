@@ -1,13 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeSettings, exclusionOf, ownExclusionOf, withExclusion, isSearched, isTextRead } from "../../src/core/settings.js";
+import {
+  normalizeSettings,
+  exclusionOf,
+  ownExclusionOf,
+  withExclusion,
+  isSearched,
+  isTextRead,
+} from "../../src/core/settings.js";
 
 const settings = (exclusions) => normalizeSettings({ exclusions });
 
 test("normalizes whatever is stored", () => {
   assert.deepEqual(normalizeSettings(undefined), { exclusions: [] });
   assert.deepEqual(
-    normalizeSettings({ exclusions: [{ accountId: "a", path: "/INBOX/", scope: "text" }, { accountId: "a", scope: "bogus" }, null] }),
+    normalizeSettings({
+      exclusions: [{ accountId: "a", path: "/INBOX/", scope: "text" }, { accountId: "a", scope: "bogus" }, null],
+    }),
     { exclusions: [{ accountId: "a", path: "INBOX", scope: "text" }] },
   );
 });
@@ -45,6 +54,11 @@ test("setting and clearing a folder's own exclusion", () => {
 });
 
 test("normalizeSettings drops exclusions with a malformed path instead of throwing", () => {
-  const settings = normalizeSettings({ exclusions: [{ accountId: "a", path: 42, scope: "search" }, { accountId: "b", scope: "text" }] });
+  const settings = normalizeSettings({
+    exclusions: [
+      { accountId: "a", path: 42, scope: "search" },
+      { accountId: "b", scope: "text" },
+    ],
+  });
   assert.deepEqual(settings.exclusions, [{ accountId: "b", path: "", scope: "text" }]);
 });

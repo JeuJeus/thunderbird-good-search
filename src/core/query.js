@@ -73,9 +73,7 @@ export const parseQuery = (input) =>
 /** Every record matching `term` also matches `previous`. */
 const implies = (term, previous) =>
   term.field === previous.field &&
-  (previous.exact
-    ? term.exact && term.value.includes(previous.value)
-    : isSubsequence(previous.value, term.value));
+  (previous.exact ? term.exact && term.value.includes(previous.value) : isSubsequence(previous.value, term.value));
 
 const sameTerm = (a, b) => a.field === b.field && a.value === b.value && a.exact === b.exact;
 

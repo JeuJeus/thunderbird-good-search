@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createSearchSession } from "../../src/core/session.js";
 import { prepare } from "../../src/core/search.js";
 
-const rec = (id, subject) => prepare({ id, subject, author: "", recipients: "", folder: "", date: id, read: true, flagged: false });
+const rec = (id, subject) =>
+  prepare({ id, subject, author: "", recipients: "", folder: "", date: id, read: true, flagged: false });
 
 const spyOn = (records) => {
   const seen = [];
@@ -18,7 +19,10 @@ test("narrows refining queries to the previous matches", () => {
   session.search(spy.source(), "inv");
   const result = session.search(spy.source(), "invo");
   assert.deepEqual(spy.seen, [3, 2, 2]);
-  assert.deepEqual(result.results.map((r) => r.record.id), [1]);
+  assert.deepEqual(
+    result.results.map((r) => r.record.id),
+    [1],
+  );
 });
 
 test("starts over when the query is not a refinement", () => {

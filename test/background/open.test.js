@@ -29,7 +29,12 @@ test("'folder' selects the message in the current mail tab", async () => {
 });
 
 test("'folder' prefers the active mail tab", async () => {
-  const api = fakeApi({ mailTabs: [{ id: 1, active: false }, { id: 2, active: true }] });
+  const api = fakeApi({
+    mailTabs: [
+      { id: 1, active: false },
+      { id: 2, active: true },
+    ],
+  });
   await openMessage(api, 42, "folder");
   assert.deepEqual(api.calls.at(-1), ["setSelectedMessages", 2, [42]]);
 });
@@ -76,7 +81,14 @@ test("with a window id, 'tab' opens there; 'window' ignores it", async () => {
 test("parseOpenRequest accepts only well-formed open messages", async () => {
   const { parseOpenRequest } = await import("../../src/background/open.js");
   assert.deepEqual(parseOpenRequest({ type: "open", id: 4, mode: "tab" }), { id: 4, mode: "tab" });
-  for (const bad of [null, {}, { type: "close" }, { type: "open", id: "4", mode: "tab" }, { type: "open", id: 4, mode: "popup" }, { type: "open", id: 1.5, mode: "folder" }]) {
+  for (const bad of [
+    null,
+    {},
+    { type: "close" },
+    { type: "open", id: "4", mode: "tab" },
+    { type: "open", id: 4, mode: "popup" },
+    { type: "open", id: 1.5, mode: "folder" },
+  ]) {
     assert.equal(parseOpenRequest(bad), null, JSON.stringify(bad));
   }
 });

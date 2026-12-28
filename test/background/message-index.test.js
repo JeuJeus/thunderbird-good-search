@@ -2,8 +2,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createMessageIndex } from "../../src/background/message-index.js";
 
-const rec = (id, folderId = "f1", subject = `s${id}`) => ({ id, folderId, subject, author: "", recipients: "", folder: "", date: id, read: true, flagged: false });
-const idsOf = (index) => index.snapshot().entries.map((e) => e.record.id).sort();
+const rec = (id, folderId = "f1", subject = `s${id}`) => ({
+  id,
+  folderId,
+  subject,
+  author: "",
+  recipients: "",
+  folder: "",
+  date: id,
+  read: true,
+  flagged: false,
+});
+const idsOf = (index) =>
+  index
+    .snapshot()
+    .entries.map((e) => e.record.id)
+    .sort();
 
 test("upserts, replaces and removes records", () => {
   const index = createMessageIndex();

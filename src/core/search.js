@@ -98,7 +98,9 @@ const compileQuery = ({ terms, flags }, body) => {
     }
     const doc = usesText ? body.docOf(record.headerMessageId) : -1;
     for (let i = 0; i < negative.length; i++) {
-      if (negativeSets[i] ? inText(negativeSets[i], doc) : !isBodyTerm(negative[i]) && isExcludedBy(negative[i], text)) {
+      if (
+        negativeSets[i] ? inText(negativeSets[i], doc) : !isBodyTerm(negative[i]) && isExcludedBy(negative[i], text)
+      ) {
         return NO_MATCH;
       }
     }

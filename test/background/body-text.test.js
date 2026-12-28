@@ -4,7 +4,8 @@ import { extractText } from "../../src/background/body-text.js";
 import { fakeApi, folder, header } from "../fakes/thunderbird.js";
 
 const inbox = folder("INBOX");
-const textOf = (parts) => extractText(fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox, { parts })] } }), 1);
+const textOf = (parts) =>
+  extractText(fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox, { parts })] } }), 1);
 
 test("prefers the plain-text parts, whitespace collapsed", async () => {
   const text = await textOf([

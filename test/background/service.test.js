@@ -8,14 +8,22 @@ import { fakeStore, fakeSession } from "../fakes/store.js";
 const inbox = folder("INBOX");
 const work = folder("Work");
 
-const setup = ({ messages = { INBOX: [header(1, inbox), header(2, inbox)], Work: [header(3, work)] }, store = fakeStore(), session = fakeSession() } = {}) => {
+const setup = ({
+  messages = { INBOX: [header(1, inbox), header(2, inbox)], Work: [header(3, work)] },
+  store = fakeStore(),
+  session = fakeSession(),
+} = {}) => {
   const api = fakeApi({ folders: [inbox, work], messages });
   const service = createIndexService({ api, store, session, log: () => {} });
   service.register();
   return { api, store, service, messages };
 };
 
-const indexedIds = (service) => service.index.snapshot().entries.map((e) => e.record.id).sort();
+const indexedIds = (service) =>
+  service.index
+    .snapshot()
+    .entries.map((e) => e.record.id)
+    .sort();
 
 test("a new session starts from scratch and crawls every folder", async () => {
   const stale = fakeStore([toRecord(header(99, inbox))], { doneFolders: ["INBOX"] });
@@ -44,7 +52,10 @@ test("new, copied, moved, deleted and updated messages are kept in sync", async 
   await service.start();
   await service.idle();
 
-  await api.messages.onNewMailReceived.fire(inbox, api.paginate([header(10, inbox), header(11, inbox), header(12, inbox)]));
+  await api.messages.onNewMailReceived.fire(
+    inbox,
+    api.paginate([header(10, inbox), header(11, inbox), header(12, inbox)]),
+  );
   assert.deepEqual(indexedIds(service), [1, 10, 11, 12, 2, 3]);
 
   await api.messages.onCopied.fire(api.paginate([header(1, inbox)]), api.paginate([header(20, work)]));
@@ -90,7 +101,13 @@ test("subscribers hear about indexing progress until ready", async () => {
 test("excluded folders are neither crawled nor fed by live events", async () => {
   let excluded = new Set(["Work"]);
   const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox)], Work: [header(3, work)] } });
-  const service = createIndexService({ api, store: fakeStore(), session: fakeSession(), includes: (r) => !excluded.has(r.folder), log: () => {} });
+  const service = createIndexService({
+    api,
+    store: fakeStore(),
+    session: fakeSession(),
+    includes: (r) => !excluded.has(r.folder),
+    log: () => {},
+  });
   service.register();
   await service.start();
   await service.idle();

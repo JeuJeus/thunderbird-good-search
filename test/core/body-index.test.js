@@ -11,7 +11,12 @@ const indexOf = (docs) => {
 };
 
 test("tokenize: distinct normalized words, no single letters or overlong junk", () => {
-  assert.deepEqual(tokenize("Radon Regard 9.0, radon! a Müller-Lüdenscheid"), ["radon", "regard", "muller", "ludenscheid"]);
+  assert.deepEqual(tokenize("Radon Regard 9.0, radon! a Müller-Lüdenscheid"), [
+    "radon",
+    "regard",
+    "muller",
+    "ludenscheid",
+  ]);
   assert.deepEqual(tokenize("x".repeat(MAX_TOKEN_LENGTH + 1) + " ok"), ["ok"]);
   assert.deepEqual(tokenize(""), []);
 });

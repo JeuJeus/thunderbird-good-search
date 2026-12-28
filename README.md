@@ -6,29 +6,29 @@ Press **Alt+Shift+Space** (or click the toolbar button) to open a search box cen
 
 ## Usage
 
-| Query | Matches |
-| --- | --- |
-| `inv mar` | every word, fuzzily, anywhere: subject, sender, recipients, folder; or as a word start in the message text |
-| `"project x"` | the exact phrase |
-| `from:anna` `f:anna` | sender |
-| `to:bob` `t:bob` | recipients (To, Cc, Bcc) |
-| `subject:offer` `s:offer` | subject |
-| `in:archive` `folder:archive` | folder path |
-| `body:iban` `b:iban` | message text only |
-| `-newsletter` `-from:noreply` | excludes messages containing it |
-| `is:unread` `is:read` `is:flagged` `is:starred` | message state |
+| Query                                           | Matches                                                                                                    |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `inv mar`                                       | every word, fuzzily, anywhere: subject, sender, recipients, folder; or as a word start in the message text |
+| `"project x"`                                   | the exact phrase                                                                                           |
+| `from:anna` `f:anna`                            | sender                                                                                                     |
+| `to:bob` `t:bob`                                | recipients (To, Cc, Bcc)                                                                                   |
+| `subject:offer` `s:offer`                       | subject                                                                                                    |
+| `in:archive` `folder:archive`                   | folder path                                                                                                |
+| `body:iban` `b:iban`                            | message text only                                                                                          |
+| `-newsletter` `-from:noreply`                   | excludes messages containing it                                                                            |
+| `is:unread` `is:read` `is:flagged` `is:starred` | message state                                                                                              |
 
 Matching ignores case and accents (`muller` finds `Müller`). Results rank by match quality, with a boost for recent mail. An empty query lists the newest messages.
 
 Words of 3 or more characters are also looked up in the message text, by word start: `rad reg` finds "Radon Regard" in a mail's body. Each word may match the headers or the text. Header matches rank higher. Results that matched in the text show a snippet of it. In the text, `"radon regard"` needs both whole words, but not in that order. `-body:word` excludes messages with the word in their text.
 
-| Key | Action |
-| --- | --- |
-| `↑` `↓`, `Ctrl+N`/`Ctrl+P`, `Ctrl+J`/`Ctrl+K`, `PgUp`/`PgDn` | move the selection |
-| `Enter` / click | show the message in its folder |
-| `Shift+Enter` / middle-click | open it in a tab |
-| `Ctrl+Enter` | open it in a window |
-| `Esc` | close (so does clicking anywhere outside the box) |
+| Key                                                          | Action                                            |
+| ------------------------------------------------------------ | ------------------------------------------------- |
+| `↑` `↓`, `Ctrl+N`/`Ctrl+P`, `Ctrl+J`/`Ctrl+K`, `PgUp`/`PgDn` | move the selection                                |
+| `Enter` / click                                              | show the message in its folder                    |
+| `Shift+Enter` / middle-click                                 | open it in a tab                                  |
+| `Ctrl+Enter`                                                 | open it in a window                               |
+| `Esc`                                                        | close (so does clicking anywhere outside the box) |
 
 ### Settings
 

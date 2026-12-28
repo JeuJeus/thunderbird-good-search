@@ -61,11 +61,15 @@ const isInside = (row, parent) =>
 const ancestorKeys = (row) => {
   if (row.path === "") return [];
   const parts = row.path.split("/");
-  return [rowKey(row.accountId, ""), ...parts.slice(0, -1).map((_, i) => rowKey(row.accountId, parts.slice(0, i + 1).join("/")))];
+  return [
+    rowKey(row.accountId, ""),
+    ...parts.slice(0, -1).map((_, i) => rowKey(row.accountId, parts.slice(0, i + 1).join("/"))),
+  ];
 };
 
 /** The rows to show: those whose ancestors are all in `expanded`. Collapsed (empty) shows only accounts. */
-export const visibleRows = (rows, expanded) => rows.filter((row) => ancestorKeys(row).every((key) => expanded.has(key)));
+export const visibleRows = (rows, expanded) =>
+  rows.filter((row) => ancestorKeys(row).every((key) => expanded.has(key)));
 
 /** How many folders inside `row` have an exclusion of their own: shown while it is collapsed. */
 export const exclusionsInside = (rows, row) => rows.filter((r) => r.own && isInside(r, row)).length;

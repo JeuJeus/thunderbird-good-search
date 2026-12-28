@@ -104,7 +104,10 @@ test("an empty query has no highlights", () => {
 test("exposes all matched entries so a refining query can search only those", () => {
   const records = [rec(1, { subject: "invoice" }), rec(2, { subject: "invite" }), rec(3, { subject: "other" })];
   const first = run(records, "inv", { limit: 1 });
-  assert.deepEqual(first.matched.map((e) => e.record.id), [1, 2]);
+  assert.deepEqual(
+    first.matched.map((e) => e.record.id),
+    [1, 2],
+  );
   assert.deepEqual(ids(run(first.matched, "invo")), ids(run(records, "invo")));
 });
 

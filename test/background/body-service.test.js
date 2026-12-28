@@ -25,7 +25,9 @@ const find = ({ headers, bodies }, q) =>
   search(headers.index.snapshot().entries, parseQuery(q), { body: bodies.index }).results.map((r) => r.record.id);
 
 test("reads the text of every message and makes it searchable", async () => {
-  const env = await setup({ mail: [header(1, inbox, { body: "Your Radon Regard ships today" }), header(2, inbox, { body: "lunch?" })] });
+  const env = await setup({
+    mail: [header(1, inbox, { body: "Your Radon Regard ships today" }), header(2, inbox, { body: "lunch?" })],
+  });
   assert.deepEqual(find(env, "radon regard"), [1]);
   assert.deepEqual([...env.store.bodies.keys()].sort(), ["1@example.com", "2@example.com"]);
   assert.equal(env.store.bodies.get("1@example.com").text, "Your Radon Regard ships today");
@@ -33,7 +35,10 @@ test("reads the text of every message and makes it searchable", async () => {
 });
 
 test("reads the newest messages first", async () => {
-  const env = await setup({ mail: [header(1, inbox, { body: "a" }), header(3, inbox, { body: "c" }), header(2, inbox, { body: "b" })], concurrency: 1 });
+  const env = await setup({
+    mail: [header(1, inbox, { body: "a" }), header(3, inbox, { body: "c" }), header(2, inbox, { body: "b" })],
+    concurrency: 1,
+  });
   assert.deepEqual(env.api.textRequests, [3, 2, 1]);
 });
 
@@ -70,7 +75,9 @@ test("texts of messages that are gone are dropped once the headers are complete"
 });
 
 test("snippets for the results that matched in the text", async () => {
-  const env = await setup({ mail: [header(1, inbox, { body: "Hi Anna, your Radon Regard ships" }), header(2, inbox, { subject: "radon" })] });
+  const env = await setup({
+    mail: [header(1, inbox, { body: "Hi Anna, your Radon Regard ships" }), header(2, inbox, { subject: "radon" })],
+  });
   const { results } = search(env.headers.index.snapshot().entries, parseQuery("radon"), { body: env.bodies.index });
   const snippets = await env.bodies.snippets(results);
   assert.deepEqual([...snippets.keys()], [1]);
@@ -78,7 +85,11 @@ test("snippets for the results that matched in the text", async () => {
 });
 
 test("stored texts load in batches, reported as loading", async () => {
-  const stored = Array.from({ length: 5 }, (_, i) => ({ key: `${i + 1}@example.com`, tokens: [`word${i + 1}`], text: "" }));
+  const stored = Array.from({ length: 5 }, (_, i) => ({
+    key: `${i + 1}@example.com`,
+    tokens: [`word${i + 1}`],
+    text: "",
+  }));
   const seen = [];
   const store = fakeStore([], {}, stored);
   const api = fakeApi({ folders: [inbox], messages: { INBOX: [] } });
@@ -103,13 +114,24 @@ test("a message that never answers is given up on, the rest goes on", async () =
 test("texts of excluded folders are not read, and dropped when a folder gets excluded", async () => {
   const work = folder("Work");
   let textless = new Set(["Work"]);
-  const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox, { body: "radon" })], Work: [header(2, work, { body: "radon" })] } });
+  const api = fakeApi({
+    folders: [inbox, work],
+    messages: { INBOX: [header(1, inbox, { body: "radon" })], Work: [header(2, work, { body: "radon" })] },
+  });
   const store = fakeStore();
   const headers = createIndexService({ api, store, session: fakeSession(), log: () => {} });
   headers.register();
   await headers.start();
   await headers.idle();
-  const bodies = createBodyService({ api, store, headers, readsText: (r) => !textless.has(r.folder), pauseMs: 0, log: () => {}, info: () => {} });
+  const bodies = createBodyService({
+    api,
+    store,
+    headers,
+    readsText: (r) => !textless.has(r.folder),
+    pauseMs: 0,
+    log: () => {},
+    info: () => {},
+  });
   await bodies.start();
   await bodies.idle();
   const env = { headers, bodies };

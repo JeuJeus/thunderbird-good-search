@@ -10,5 +10,9 @@ test("emits to every subscriber until it unsubscribes", () => {
   emitter.emit(1);
   unsubscribe();
   emitter.emit(2);
-  assert.deepEqual(seen, [["a", 1], ["b", 1], ["b", 2]]);
+  assert.deepEqual(seen, [
+    ["a", 1],
+    ["b", 1],
+    ["b", 2],
+  ]);
 });

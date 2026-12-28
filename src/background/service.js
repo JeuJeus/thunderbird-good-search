@@ -150,14 +150,16 @@ export const createIndexService = ({
   };
 
   /** Run a handler once the stored index is loaded. */
-  const afterLoad = (handler) => async (...args) => {
-    await ready;
-    try {
-      await handler(...args);
-    } catch (error) {
-      log("[good-search] could not apply a change:", error);
-    }
-  };
+  const afterLoad =
+    (handler) =>
+    async (...args) => {
+      await ready;
+      try {
+        await handler(...args);
+      } catch (error) {
+        log("[good-search] could not apply a change:", error);
+      }
+    };
 
   return {
     index,
@@ -181,7 +183,10 @@ export const createIndexService = ({
      */
     async refilter() {
       await ready;
-      const rejected = index.snapshot().entries.filter(({ record }) => !includes(record)).map(({ record }) => record.id);
+      const rejected = index
+        .snapshot()
+        .entries.filter(({ record }) => !includes(record))
+        .map(({ record }) => record.id);
       if (rejected.length) await remove(rejected);
       resync();
     },

@@ -73,7 +73,11 @@ const render = () => {
     ...visibleRows(all, expanded).map((row) => {
       const tr = document.createElement("tr");
       tr.className = [row.depth === 0 ? "account" : "folder", row.searched ? "" : "off"].join(" ").trim();
-      tr.append(nameCell(row, all), checkbox(row, "searched", "Search"), checkbox(row, "textRead", "Read message text"));
+      tr.append(
+        nameCell(row, all),
+        checkbox(row, "searched", "Search"),
+        checkbox(row, "textRead", "Read message text"),
+      );
       return tr;
     }),
   );

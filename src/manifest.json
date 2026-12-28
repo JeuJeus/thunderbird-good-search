@@ -15,9 +15,7 @@
     "64": "icons/icon.svg"
   },
   "background": {
-    "scripts": [
-      "background.js"
-    ],
+    "scripts": ["background.js"],
     "type": "module"
   },
   "action": {
@@ -32,11 +30,7 @@
       "description": "Open Good Search"
     }
   },
-  "permissions": [
-    "accountsRead",
-    "messagesRead",
-    "storage"
-  ],
+  "permissions": ["accountsRead", "messagesRead", "storage"],
   "options_ui": {
     "page": "options/options.html"
   }

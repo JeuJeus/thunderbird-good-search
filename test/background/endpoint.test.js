@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import { createSearchEndpoint } from "../../src/background/endpoint.js";
 import { createMessageIndex } from "../../src/background/message-index.js";
 
-const rec = (id, subject) => ({ id, subject, author: "Ann", recipients: "", folder: "INBOX", folderId: "f", date: id, read: true, flagged: false });
+const rec = (id, subject) => ({
+  id,
+  subject,
+  author: "Ann",
+  recipients: "",
+  folder: "INBOX",
+  folderId: "f",
+  date: id,
+  read: true,
+  flagged: false,
+});
 
 const fakePort = () => {
   const port = { sent: [], onMessage: listeners(), onDisconnect: listeners() };
@@ -59,21 +69,32 @@ test("pushes status updates while connected and stops after disconnect", async (
 
 test("with a body index, results that matched in the text carry a snippet", async () => {
   const { createBodyIndex, tokenize } = await import("../../src/core/body-index.js");
-  const service = fakeService([{ ...rec(1, "order"), headerMessageId: "m1" }, { ...rec(2, "radon"), headerMessageId: "m2" }]);
+  const service = fakeService([
+    { ...rec(1, "order"), headerMessageId: "m1" },
+    { ...rec(2, "radon"), headerMessageId: "m2" },
+  ]);
   const index = createBodyIndex();
   index.addAll([["m1", tokenize("your radon regard")]]);
   const bodies = {
     index,
     status: () => ({ state: "indexing", done: 1, total: 2 }),
     subscribe: () => () => {},
-    snippets: async (results) => new Map(results.filter((r) => r.bodyTerms.length).map((r) => [r.record.id, { text: "your radon regard", positions: [5] }])),
+    snippets: async (results) =>
+      new Map(
+        results
+          .filter((r) => r.bodyTerms.length)
+          .map((r) => [r.record.id, { text: "your radon regard", positions: [5] }]),
+      ),
   };
   const port = fakePort();
   createSearchEndpoint({ service, bodies, ready: Promise.resolve() }).connect(port);
   port.onMessage.fire({ type: "search", query: "radon", seq: 1 });
   await new Promise((r) => setTimeout(r));
   const reply = port.sent.find((m) => m.type === "results");
-  assert.deepEqual(reply.results.map((r) => r.record.id), [2, 1]);
+  assert.deepEqual(
+    reply.results.map((r) => r.record.id),
+    [2, 1],
+  );
   assert.equal(reply.results[0].snippet, undefined);
   assert.deepEqual(reply.results[1].snippet, { text: "your radon regard", positions: [5] });
   assert.deepEqual(reply.status.text, { state: "indexing", done: 1, total: 2 });
@@ -97,7 +118,8 @@ test("nothing is posted to a port after it disconnects", async () => {
 });
 
 test("searchRequest replaces malformed values and clamps the limit", async () => {
-  const { searchRequest, DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_LENGTH } = await import("../../src/background/endpoint.js");
+  const { searchRequest, DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_LENGTH } =
+    await import("../../src/background/endpoint.js");
   assert.deepEqual(searchRequest({ query: "inv", limit: 10 }), { query: "inv", limit: 10 });
   assert.deepEqual(searchRequest({ query: 42, limit: "10" }), { query: "", limit: DEFAULT_LIMIT });
   assert.equal(searchRequest({ limit: 1e9 }).limit, MAX_LIMIT);

@@ -20,14 +20,42 @@
   }
 }
 
-body { font: message-box; font-size: 13px; color: var(--fg); margin: 16px; max-width: 720px; }
-h1 { font-size: 18px; margin: 0 0 8px; }
-.hint { color: var(--muted); line-height: 1.4; }
+body {
+  font: message-box;
+  font-size: 13px;
+  color: var(--fg);
+  margin: 16px;
+  max-width: 720px;
+}
+h1 {
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+.hint {
+  color: var(--muted);
+  line-height: 1.4;
+}
 
-table { border-collapse: collapse; width: 100%; margin-top: 12px; }
-th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: center; }
-th { font-weight: 600; color: var(--muted); }
-th.name, td.name { text-align: left; width: 100%; }
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-top: 12px;
+}
+th,
+td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+th {
+  font-weight: 600;
+  color: var(--muted);
+}
+th.name,
+td.name {
+  text-align: left;
+  width: 100%;
+}
 tr.account td {
   background: var(--account-bg);
   font-weight: 600;
@@ -35,11 +63,21 @@ tr.account td {
   padding-top: 8px;
   padding-bottom: 8px;
 }
-tr.account td.name { border-left: 3px solid var(--account-edge); }
+tr.account td.name {
+  border-left: 3px solid var(--account-edge);
+}
 /* Space between one account's folders and the next account. */
-tr.folder + tr.account td { border-top: 12px solid transparent; background-clip: padding-box; }
-tr.folder td { color: var(--fg); }
-tr.off td.name { color: var(--muted); text-decoration: line-through; }
+tr.folder + tr.account td {
+  border-top: 12px solid transparent;
+  background-clip: padding-box;
+}
+tr.folder td {
+  color: var(--fg);
+}
+tr.off td.name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
 
 .twisty {
   display: inline-block;
@@ -51,8 +89,12 @@ tr.off td.name { color: var(--muted); text-decoration: line-through; }
   font: inherit;
   cursor: pointer;
 }
-span.twisty { cursor: default; }
-.toggle { cursor: pointer; }
+span.twisty {
+  cursor: default;
+}
+.toggle {
+  cursor: pointer;
+}
 .badge {
   margin-left: 8px;
   padding: 0 6px;
@@ -62,4 +104,6 @@ span.twisty { cursor: default; }
   font-size: 11px;
   font-weight: normal;
 }
-input:disabled { opacity: 0.4; }
+input:disabled {
+  opacity: 0.4;
+}
