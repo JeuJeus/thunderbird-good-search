@@ -30,6 +30,9 @@ api.storage.local
   })
   .catch(() => {});
 
+/** How far indexing has got, to tell whether a search may find more now. */
+const progressOf = (status) => `${status?.messages}:${status?.text?.done}`;
+
 const suggestions = { seq: 0, start: 0, end: 0, items: [], selected: 0 };
 const state = {
   seq: 0,
@@ -37,6 +40,11 @@ const state = {
   results: [],
   selected: -1,
   status: null,
+  /** progressOf(status) when the shown results were searched. */
+  searchedAt: null,
+  /** The shown results, serialized, to skip redrawing identical ones. */
+  shown: null,
+  notice: null,
   total: 0,
   colors: new Map(),
   tagColors: new Map(),
@@ -79,7 +87,7 @@ const tagChips = (record, positions) =>
     el("span", "tag", [dotted("dot", state.tagColors.get(record.tags[i])), ...highlighted(text, at)]),
   );
 
-const resultRow = ({ record, highlights, snippet }, index) => {
+const resultRow = ({ record, highlights, snippet }, index, now) => {
   const author = displayAuthor(record.author, highlights.author);
   const meta = [
     ...highlighted(author.text, author.positions),
@@ -94,14 +102,14 @@ const resultRow = ({ record, highlights, snippet }, index) => {
       el("span", "subject", highlighted(record.subject || "(no subject)", highlights.subject)),
       ...tagChips(record, highlights.tags),
       ...(record.flagged ? [el("span", "flag", ["★"])] : []),
-      el("span", "date", [formatDate(record.date, Date.now())]),
+      el("span", "date", [formatDate(record.date, now)]),
     ]),
     el("div", "line", [el("span", "meta", meta)]),
     ...(snippet ? [el("div", "line", [el("span", "snippet", highlighted(snippet.text, snippet.positions))])] : []),
   ]);
   row.id = `result-${index}`;
   row.setAttribute("role", "option");
-  row.addEventListener("mousemove", () => select(index));
+  row.addEventListener("mousemove", () => select(index, { scroll: false }));
   row.addEventListener("click", () => open(index, resolveOpenMode(null, openMode)));
   row.addEventListener("auxclick", (event) => event.button === 1 && open(index, resolveOpenMode("tab", openMode)));
   return row;
@@ -125,21 +133,23 @@ const statusText = ({ status, total, results, notice }) => {
   return results.length || input.value.trim() ? `${found}${count}` : count;
 };
 
-const render = () => {
+/** Rebuild the result list; `scroll` brings the selected row into view (not on a mere refresh). */
+const render = ({ scroll = true } = {}) => {
+  const now = Date.now();
   list.replaceChildren(
     ...(state.results.length
-      ? state.results.map(resultRow)
+      ? state.results.map((hit, i) => resultRow(hit, i, now))
       : [el("li", "empty", [state.status?.state === "ready" ? "No messages found." : "Indexing your mail…"])]),
   );
-  renderSelection();
+  renderSelection({ scroll });
   statusLine.textContent = statusText(state);
 };
 
-const renderSelection = () => {
+const renderSelection = ({ scroll = true } = {}) => {
   list.querySelectorAll('[aria-selected="true"]').forEach((row) => row.removeAttribute("aria-selected"));
   const row = document.getElementById(`result-${state.selected}`);
   row?.setAttribute("aria-selected", "true");
-  row?.scrollIntoView({ block: "nearest" });
+  if (scroll) row?.scrollIntoView({ block: "nearest" });
   input.setAttribute("aria-activedescendant", row?.id ?? "");
 };
 
@@ -187,16 +197,16 @@ const complete = (index) => {
   input.value = before + item.insert + after;
   const cursor = before.length + item.insert.length;
   input.setSelectionRange(cursor, cursor);
-  runSearch();
+  searchTyped();
   requestSuggestions();
 };
 
 // --- actions ---------------------------------------------------------------
 
-const select = (index) => {
+const select = (index, { scroll = true } = {}) => {
   if (index === state.selected) return;
   state.selected = index;
-  renderSelection();
+  renderSelection({ scroll });
 };
 
 const NOTICE_MS = 5000;
@@ -227,24 +237,33 @@ const open = async (index, mode) => {
 
 const close = () => api.runtime.sendMessage({ type: "close" }).catch(() => window.close());
 
-const runSearch = () => {
+const runSearch = () => port.postMessage({ type: "search", query: input.value, seq: ++state.seq });
+
+/** Search for what the user typed, and remember it for the next time the popup opens. */
+const searchTyped = () => {
   localStorage.setItem(LAST_QUERY, input.value);
-  port.postMessage({ type: "search", query: input.value, seq: ++state.seq });
+  runSearch();
 };
 
 port.onMessage.addListener((message) => {
   if (message.type === "results" && message.seq === state.seq) {
-    // The same query again (re-run while indexing) keeps the selected message selected.
-    const kept = message.query === state.query ? state.results[state.selected]?.record.id : undefined;
+    // The same query again (re-run while indexing) keeps the selected message
+    // selected and the list where the user scrolled it; unchanged results are not redrawn.
+    const refresh = message.query === state.query;
+    const shown = JSON.stringify(message.results);
+    const kept = refresh ? state.results[state.selected]?.record.id : undefined;
     const at = message.results.findIndex((hit) => hit.record.id === kept);
     Object.assign(state, {
       query: message.query,
       results: message.results,
       total: message.total,
       status: message.status,
+      searchedAt: progressOf(message.status),
       selected: at >= 0 ? at : message.results.length ? 0 : -1,
     });
-    render();
+    if (refresh && shown === state.shown) statusLine.textContent = statusText(state);
+    else render({ scroll: !refresh });
+    state.shown = shown;
   } else if (message.type === "suggestions" && message.seq === suggestions.seq) {
     Object.assign(suggestions, { start: message.start, end: message.end, items: message.items, selected: 0 });
     renderSuggestions();
@@ -254,9 +273,12 @@ port.onMessage.addListener((message) => {
   }
 });
 
-// While indexing (headers or text), re-run the search now and then so new matches show up.
+// While indexing (headers or text), re-run the search now and then so new matches show
+// up, but only once the index has grown since the last search.
 setInterval(() => {
-  if (state.status?.state === "indexing" || ["loading", "indexing"].includes(state.status?.text?.state)) runSearch();
+  const { status } = state;
+  const indexing = status?.state === "indexing" || ["loading", "indexing"].includes(status?.text?.state);
+  if (indexing && progressOf(status) !== state.searchedAt) runSearch();
 }, RESEARCH_WHILE_INDEXING_MS);
 
 document.getElementById("settings").addEventListener("click", async (event) => {
@@ -266,7 +288,7 @@ document.getElementById("settings").addEventListener("click", async (event) => {
 });
 
 input.addEventListener("input", () => {
-  runSearch();
+  searchTyped();
   requestSuggestions();
 });
 // Moving the cursor to another word suggests for that word.
