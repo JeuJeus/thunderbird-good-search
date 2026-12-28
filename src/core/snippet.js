@@ -42,11 +42,11 @@ const matchesOf = function* (text, word) {
  * A piece of `text` around the first place where one of `values` (normalized
  * query terms) matches, with every match in it highlighted, like the body index
  * matches them: each word as a word prefix, words with `*` by pattern within a word.
+ * `norm` is normalize(text), for callers that keep it.
  * @returns {{text: string, positions: number[]} | null}
  */
-export const snippet = (text, values, width = 160) => {
+export const snippet = (text, values, width = 160, norm = normalize(text)) => {
   if (!text) return null;
-  const norm = normalize(text);
   const unique = new Map(values.flatMap(bodyWords).map((word) => [JSON.stringify(word), word]));
   const words = [...unique.values()];
   let first = -1;

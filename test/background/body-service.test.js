@@ -97,6 +97,22 @@ test("snippets for the results that matched in the text", async () => {
   assert.equal(snippets.get(1).text, "Hi Anna, your Radon Regard ships");
 });
 
+test("snippet texts are read from the store once, then kept", async () => {
+  const env = await setup({ mail: [header(1, inbox, { body: "your Radon Regard ships" })] });
+  let reads = 0;
+  const getBodyTexts = env.store.getBodyTexts;
+  env.store.getBodyTexts = (keys) => {
+    reads++;
+    return getBodyTexts(keys);
+  };
+  const resultsFor = (q) =>
+    search(env.headers.index.snapshot().entries, parseQuery(q), { body: env.bodies.index }).results;
+  await env.bodies.snippets(resultsFor("radon"));
+  const snippets = await env.bodies.snippets(resultsFor("radon regard"));
+  assert.equal(reads, 1);
+  assert.deepEqual(snippets.get(1).positions.length, "radonregard".length);
+});
+
 test("stored texts load in batches, reported as loading", async () => {
   const stored = Array.from({ length: 5 }, (_, i) => ({
     key: `${i + 1}@example.com`,

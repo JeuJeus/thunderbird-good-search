@@ -10,10 +10,13 @@
 
 import { createBodyIndex, tokenize } from "../core/body-index.js";
 import { snippet } from "../core/snippet.js";
+import { normalize } from "../core/normalize.js";
 import { readMessage } from "./body-text.js";
 import { createEmitter } from "./emitter.js";
 
 const MAX_STORED_TEXT = 20_000;
+/** Texts kept in memory for snippets, normalized: typing on shows mostly the same results. */
+const SNIPPET_CACHE_SIZE = 200;
 /** Reading one message may hang (e.g. IMAP); give up on it after this long. */
 export const READ_TIMEOUT_MS = 30_000;
 
@@ -68,6 +71,37 @@ export const createBodyService = ({
   let again = false;
   let cleanedFor = null;
 
+  // Message-ID -> {text, norm}, least recently used first.
+  const snippetTexts = new Map();
+  const forgetTexts = (keys) => keys.forEach((key) => snippetTexts.delete(key));
+  const rememberText = (key, entry) => {
+    snippetTexts.delete(key);
+    snippetTexts.set(key, entry);
+    if (snippetTexts.size > SNIPPET_CACHE_SIZE) snippetTexts.delete(snippetTexts.keys().next().value);
+  };
+
+  /** The texts of `keys` that are stored, as a Map of key to {text, norm}. */
+  const textsOf = async (keys) => {
+    const missing = keys.filter((key) => !snippetTexts.has(key));
+    const loaded = missing.length ? await store.getBodyTexts(missing) : new Map();
+    const texts = new Map();
+    for (const key of keys) {
+      const entry =
+        snippetTexts.get(key) ?? (loaded.has(key) ? { text: loaded.get(key), norm: normalize(loaded.get(key)) } : null);
+      if (!entry) continue;
+      rememberText(key, entry);
+      texts.set(key, entry);
+    }
+    return texts;
+  };
+
+  /** Drop texts from the index and the store. */
+  const dropTexts = async (keys) => {
+    index.removeAll(keys);
+    forgetTexts(keys);
+    await store.deleteBodies(keys);
+  };
+
   const status = () => ({ state, ...progress });
   const notify = () => changes.emit(status());
 
@@ -111,9 +145,7 @@ export const createBodyService = ({
     if (headers.status().state !== "ready" || cleanedFor === version) return;
     cleanedFor = version;
     const gone = index.keys().filter((key) => !keys.has(key));
-    if (gone.length === 0) return;
-    index.removeAll(gone);
-    await store.deleteBodies(gone);
+    if (gone.length) await dropTexts(gone);
   };
 
   const drain = async () => {
@@ -129,6 +161,7 @@ export const createBodyService = ({
       const bodies = (await mapLimit(todo.slice(i, i + batchSize), concurrency, read)).filter(Boolean);
       const fresh = bodies.filter((body) => !index.has(body.key) || index.isStale(body.key));
       if (fresh.length) {
+        forgetTexts(fresh.map((body) => body.key));
         await store.putBodies(fresh);
         index.addAll(fresh.map(({ key, tokens, attachments }) => [key, tokens, attachments]));
       }
@@ -200,10 +233,7 @@ export const createBodyService = ({
         if (key) (readsText(record) ? allowed : denied).add(key);
       }
       const drop = [...denied].filter((key) => !allowed.has(key) && index.has(key));
-      if (drop.length) {
-        index.removeAll(drop);
-        await store.deleteBodies(drop);
-      }
+      if (drop.length) await dropTexts(drop);
       cleanedFor = null;
       kick();
     },
@@ -217,10 +247,11 @@ export const createBodyService = ({
     async snippets(results) {
       const wanted = results.filter((r) => r.bodyTerms.length && keyOf(r.record));
       if (wanted.length === 0) return new Map();
-      const texts = await store.getBodyTexts([...new Set(wanted.map((r) => keyOf(r.record)))]);
+      const texts = await textsOf([...new Set(wanted.map((r) => keyOf(r.record)))]);
       const snippets = new Map();
       for (const { record, bodyTerms } of wanted) {
-        const s = snippet(texts.get(keyOf(record)), bodyTerms);
+        const entry = texts.get(keyOf(record));
+        const s = entry && snippet(entry.text, bodyTerms, undefined, entry.norm);
         if (s) snippets.set(record.id, s);
       }
       return snippets;
