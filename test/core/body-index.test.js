@@ -125,7 +125,10 @@ test("cached prefix and wildcard lookups pick up words added later", () => {
   };
   assert.deepEqual(docsOf("rad"), ["a"]);
   assert.deepEqual(docsOf("*ado"), ["a"]);
-  index.addAll([["b", ["radar"]], ["c", ["radio", "regard"]]]);
+  index.addAll([
+    ["b", ["radar"]],
+    ["c", ["radio", "regard"]],
+  ]);
   assert.deepEqual(docsOf("rad"), ["a", "b", "c"]);
   assert.deepEqual(docsOf("radi"), ["c"]);
   assert.deepEqual(docsOf("*ado"), ["a"]);
