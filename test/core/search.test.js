@@ -107,3 +107,56 @@ test("exposes all matched entries so a refining query can search only those", ()
   assert.deepEqual(first.matched.map((e) => e.record.id), [1, 2]);
   assert.deepEqual(ids(run(first.matched, "invo")), ids(run(records, "invo")));
 });
+
+test("body: terms never match the headers and cannot exclude", () => {
+  const records = [rec(1, { subject: "invoice" }), rec(2, { subject: "other" })];
+  assert.deepEqual(ids(run(records, "invoice body:invoice")), []);
+  assert.deepEqual(ids(run(records, "invoice -body:invoice")), [1]);
+});
+
+import { createBodyIndex, tokenize } from "../../src/core/body-index.js";
+
+const withBody = (texts) => {
+  const body = createBodyIndex();
+  body.addAll(Object.entries(texts).map(([key, text]) => [key, tokenize(text)]));
+  return body;
+};
+
+const mid = (id, fields) => rec(id, { headerMessageId: `m${id}`, ...fields });
+
+test("with a body index, free words match the headers or the text", () => {
+  const records = [mid(1, { subject: "Your order" }), mid(2, { subject: "Radon news" }), mid(3, { subject: "other" })];
+  const body = withBody({ m1: "Your Radon Regard is on its way", m3: "nothing" });
+  const result = run(records, "radon regard", { body });
+  assert.deepEqual(ids(result), [1]);
+  assert.deepEqual(result.results[0].bodyTerms, ["radon", "regard"]);
+  assert.deepEqual(result.results[0].highlights, {});
+  const mixed = run(records, "order radon", { body });
+  assert.deepEqual(ids(mixed), [1]);
+  assert.deepEqual(mixed.results[0].bodyTerms, ["radon"]);
+  assert.deepEqual(Object.keys(mixed.results[0].highlights), ["subject"]);
+});
+
+test("header matches rank above text matches", () => {
+  const records = [mid(1, { subject: "misc" }), mid(2, { subject: "radon" })];
+  const body = withBody({ m1: "radon" });
+  assert.deepEqual(ids(run(records, "radon", { body })), [2, 1]);
+});
+
+test("short free words are not looked up in the text", () => {
+  const records = [mid(1, { subject: "misc" })];
+  assert.deepEqual(ids(run(records, "ra", { body: withBody({ m1: "radon" }) })), []);
+});
+
+test("body: terms only match the text, -body: excludes by it", () => {
+  const records = [mid(1, { subject: "radon" }), mid(2, { subject: "x" }), mid(3, { subject: "radon" })];
+  const body = withBody({ m2: "radon", m3: "spam radon" });
+  assert.deepEqual(ids(run(records, "body:radon", { body })), [2, 3]);
+  assert.deepEqual(ids(run(records, "radon -body:spam", { body })), [1, 2]);
+  assert.deepEqual(ids(run(records, "body:zebra", { body })), []);
+});
+
+test("messages without indexed text only match on their headers", () => {
+  const records = [mid(1, { subject: "radon" }), mid(2, { subject: "x" })];
+  assert.deepEqual(ids(run(records, "radon", { body: withBody({}) })), [1]);
+});

@@ -5,22 +5,46 @@
 // event page, so everything here runs at the top level.
 
 import { createIndexService } from "./background/service.js";
+import { createBodyService } from "./background/body-service.js";
 import { createSearchEndpoint, STATUS_THROTTLE_MS } from "./background/endpoint.js";
 import { createIdbStore, createSessionMarker } from "./background/store.js";
 import { openMessage } from "./background/open.js";
 import { createOverlay } from "./background/overlay.js";
+import { SETTINGS_KEY, normalizeSettings, isSearched, isTextRead } from "./core/settings.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 
+// The user's settings (options page) decide which folders are indexed and read.
+let settings = normalizeSettings();
+const settingsLoaded = api.storage.local
+  .get(SETTINGS_KEY)
+  .then((stored) => (settings = normalizeSettings(stored[SETTINGS_KEY])))
+  .catch((error) => console.warn("[good-search] could not load the settings:", error));
+
+const store = createIdbStore();
 const service = createIndexService({
   api,
-  store: createIdbStore(),
+  store,
   session: createSessionMarker(api.storage.session),
+  includes: (record) => isSearched(settings, record),
 });
 service.register();
-const ready = service.start();
+const ready = settingsLoaded.then(() => service.start());
 
-const endpoint = createSearchEndpoint({ service, ready, statusThrottleMs: STATUS_THROTTLE_MS });
+// Message text: indexed in the background once the header index is loaded.
+const bodies = createBodyService({ api, store, headers: service, readsText: (record) => isTextRead(settings, record) });
+const bodiesStarted = ready.then(() => bodies.start());
+
+api.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== "local" || !(SETTINGS_KEY in changes)) return;
+  settings = normalizeSettings(changes[SETTINGS_KEY].newValue);
+  await ready;
+  await service.refilter();
+  await bodiesStarted;
+  await bodies.refilter();
+});
+
+const endpoint = createSearchEndpoint({ service, bodies, ready, statusThrottleMs: STATUS_THROTTLE_MS });
 
 const overlay = createOverlay({ api, url: api.runtime.getURL("popup/popup.html") });
 overlay.register();

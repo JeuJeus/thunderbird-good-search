@@ -8,7 +8,7 @@
 <body>
   <header>
     <input id="query" type="search" autocomplete="off" spellcheck="false"
-           placeholder="Search mail — try  from:anna invoice  or  is:unread"
+           placeholder="Search mail — try  from:anna invoice,  is:unread  or  body:iban"
            aria-label="Search mail" aria-controls="results" aria-activedescendant="">
   </header>
   <ul id="results" role="listbox" aria-label="Messages"></ul>
@@ -16,6 +16,7 @@
     <span id="status" role="status"></span>
     <span class="hints">
       <kbd>↵</kbd> show <kbd>⇧↵</kbd> tab <kbd>Ctrl ↵</kbd> window
+      <a href="#" id="settings">Settings</a>
     </span>
   </footer>
   <script type="module" src="popup.js"></script>

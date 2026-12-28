@@ -7,7 +7,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "good-search@jeujeus.github.io",
-      "strict_min_version": "128.0"
+      "strict_min_version": "140.0"
     }
   },
   "icons": {
@@ -15,7 +15,9 @@
     "64": "icons/icon.svg"
   },
   "background": {
-    "scripts": ["background.js"],
+    "scripts": [
+      "background.js"
+    ],
     "type": "module"
   },
   "action": {
@@ -30,5 +32,12 @@
       "description": "Open Good Search"
     }
   },
-  "permissions": ["accountsRead", "messagesRead", "storage"]
+  "permissions": [
+    "accountsRead",
+    "messagesRead",
+    "storage"
+  ],
+  "options_ui": {
+    "page": "options/options.html"
+  }
 }

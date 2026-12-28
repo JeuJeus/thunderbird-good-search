@@ -1,6 +1,6 @@
 # thunderbird-good-search
 
-A Thunderbird extension (MailExtension, Manifest V3) that makes search better. Requires Thunderbird 128 or newer.
+A Thunderbird extension (MailExtension, Manifest V3) that makes search better. Requires Thunderbird 140 or newer.
 
 Press **Alt+Shift+Space** (or click the toolbar button) to open a search box centered over the Thunderbird window. Start typing and get ranked, highlighted results across all accounts and folders as you type, fuzzy like fzf or VS Code's quick open.
 
@@ -8,16 +8,19 @@ Press **Alt+Shift+Space** (or click the toolbar button) to open a search box cen
 
 | Query | Matches |
 | --- | --- |
-| `inv mar` | every word, fuzzily, anywhere: subject, sender, recipients, folder |
+| `inv mar` | every word, fuzzily, anywhere: subject, sender, recipients, folder; or as a word start in the message text |
 | `"project x"` | the exact phrase |
 | `from:anna` `f:anna` | sender |
 | `to:bob` `t:bob` | recipients (To, Cc, Bcc) |
 | `subject:offer` `s:offer` | subject |
 | `in:archive` `folder:archive` | folder path |
+| `body:iban` `b:iban` | message text only |
 | `-newsletter` `-from:noreply` | excludes messages containing it |
 | `is:unread` `is:read` `is:flagged` `is:starred` | message state |
 
 Matching ignores case and accents (`muller` finds `Müller`). Results rank by match quality, with a boost for recent mail. An empty query lists the newest messages.
+
+Words of 3 or more characters are also looked up in the message text, by word start: `rad reg` finds "Radon Regard" in a mail's body. Each word may match the headers or the text. Header matches rank higher. Results that matched in the text show a snippet of it. In the text, `"radon regard"` needs both whole words, but not in that order. `-body:word` excludes messages with the word in their text.
 
 | Key | Action |
 | --- | --- |
@@ -27,11 +30,21 @@ Matching ignores case and accents (`muller` finds `Müller`). Results rank by ma
 | `Ctrl+Enter` | open it in a window |
 | `Esc` | close (so does clicking anywhere outside the box) |
 
+### Settings
+
+Open them with **Settings** in the search window's footer, or in the Add-ons Manager under Good Search → **Options**. For every account and folder there are two switches:
+
+- **Search** off leaves it out completely: not indexed, never found.
+- **Text** off still finds its mail by subject, sender and recipients, but never reads the message text. Use this for IMAP accounts whose mail is not stored offline, where reading the text means downloading every message.
+
+Both apply to all subfolders. The list starts with only the accounts; expand one to set its folders. A collapsed row shows how many folders inside it are excluded. Changes take effect right away: excluded mail drops out of the index, and newly included mail is crawled in the background.
+
 Change the shortcut in the Add-ons Manager: gear icon → **Manage Extension Shortcuts**. It works in any Thunderbird window, but not system-wide: extensions cannot register OS-level hotkeys.
 
 ## How it works
 
-- **Index.** The background script crawls the headers of every message (subject, sender, recipients, date, folder, flags) into an in-memory index. Thunderbird's change events (new, moved, copied, deleted, updated messages; folder changes) keep it current. Message bodies are not indexed.
+- **Index.** The background script crawls the headers of every message (subject, sender, recipients, date, folder, flags) into an in-memory index. Thunderbird's change events (new, moved, copied, deleted, updated messages; folder changes) keep it current.
+- **Text index.** In the background, the add-on reads the text of every message once (`messages.listInlineTextParts`; HTML-only mail through `messengerUtilities.convertToPlainText`), newest first and a few at a time. It keeps a word index of it in memory: for every word, the messages containing it (`src/core/body-index.js`). The words and the first 20,000 characters of each text, for snippets, are stored in IndexedDB under the message's Message-ID header. Unlike the header index, the text index therefore survives Thunderbird restarts: only new mail is read again. Texts of deleted messages are dropped once the header index is complete. The popup's status line shows the progress. IMAP messages that are not stored offline may be downloaded for this.
 - **Persistence.** The index is mirrored to IndexedDB so it survives the background page being suspended. Thunderbird's message ids only last for one session, so a new Thunderbird session rebuilds the index. The crawl resumes folder by folder if it is interrupted.
 - **Speed.** Matching uses allocation-free scoring, a prefilter over all fields at once, bounded top-k selection, and incremental narrowing (typing on only searches the previous matches). On 100,000 synthetic messages a keystroke takes roughly 5–40 ms; see `node scripts/bench.js`.
 

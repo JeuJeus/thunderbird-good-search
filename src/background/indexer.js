@@ -20,17 +20,19 @@ const noop = () => {};
 
 /**
  * Walk all indexable folders and hand their messages, as records, to `onPage`.
- * Folders for which `skip(folderId)` is true are left out, so a crawl can resume.
+ * Folders for which `skip(folderId)` is true are left out, so a crawl can resume;
+ * folders `include(folder)` rejects are not counted at all (excluded by the user).
  */
 export const crawl = async ({
   api,
   skip = () => false,
+  include = () => true,
   onPage,
   onFolderDone = noop,
   onProgress = noop,
   onError = noop,
 }) => {
-  const folders = (await api.folders.query({})).filter(isIndexable);
+  const folders = (await api.folders.query({})).filter((folder) => isIndexable(folder) && include(folder));
   const todo = folders.filter((folder) => !skip(folder.id));
   let foldersDone = folders.length - todo.length;
   onProgress({ foldersDone, foldersTotal: folders.length });

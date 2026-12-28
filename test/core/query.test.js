@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseQuery } from "../../src/core/query.js";
 
-const term = (value, extra = {}) => ({ field: "any", value, exact: false, negate: false, ...extra });
+const term = (value, extra = {}) => ({ field: "any", value, raw: value, exact: false, negate: false, ...extra });
 
 test("splits plain words into fuzzy terms over all fields", () => {
   assert.deepEqual(parseQuery("foo  bar"), { terms: [term("foo"), term("bar")], flags: {} });
@@ -13,7 +13,7 @@ test("an empty or blank query has no terms", () => {
 });
 
 test("normalizes values", () => {
-  assert.deepEqual(parseQuery("Müller").terms, [term("muller")]);
+  assert.deepEqual(parseQuery("Müller").terms, [term("muller", { raw: "Müller" })]);
 });
 
 test("field prefixes and their aliases", () => {
@@ -27,10 +27,15 @@ test("field prefixes and their aliases", () => {
     term("inbox", { field: "folder" }),
     term("work", { field: "folder" }),
   ]);
+  assert.deepEqual(parseQuery("body:offer b:Brief").terms, [
+    term("offer", { field: "body" }),
+    term("brief", { field: "body", raw: "Brief" }),
+  ]);
 });
 
 test("prefixes are case-insensitive", () => {
   assert.deepEqual(parseQuery("FROM:ann").terms, [term("ann", { field: "author" })]);
+  assert.deepEqual(parseQuery("Body:x").terms, [term("x", { field: "body" })]);
 });
 
 test("unknown prefixes are matched literally", () => {
@@ -43,8 +48,8 @@ test("a prefix without a value is ignored", () => {
 
 test("quoted phrases are exact substring terms", () => {
   assert.deepEqual(parseQuery('"Project X" from:"John Doe"').terms, [
-    term("project x", { exact: true }),
-    term("john doe", { field: "author", exact: true }),
+    term("project x", { exact: true, raw: "Project X" }),
+    term("john doe", { field: "author", exact: true, raw: "John Doe" }),
   ]);
 });
 

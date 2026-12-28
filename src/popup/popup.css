@@ -69,6 +69,16 @@ header { padding: 10px; border-bottom: 1px solid var(--line); }
 .unread .subject { font-weight: 600; }
 .date { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .meta { color: var(--muted); font-size: 12px; }
+.snippet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
 .flag { color: #e8a200; }
 .sep { opacity: 0.6; }
 
@@ -91,3 +101,4 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 3px;
 }
+#settings { color: inherit; margin-left: 8px; }

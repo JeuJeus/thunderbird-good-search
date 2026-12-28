@@ -48,9 +48,23 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
     return { id: newId, messages: next };
   };
 
+  // Text parts come from a message's `parts` ([{contentType, content}]) or its `body` (text/plain).
+  const byId = () => new Map(Object.values(messages).flat().map((m) => [m.id, m]));
+  const textRequests = [];
+  const listInlineTextParts = async (id) => {
+    textRequests.push(id);
+    const message = byId().get(id);
+    if (!message || message.unreadable) throw new Error(`cannot read message ${id}`);
+    return message.parts ?? (message.body === undefined ? [] : [{ contentType: "text/plain", content: message.body }]);
+  };
+
   const listed = [];
   return {
     listed,
+    textRequests,
+    messengerUtilities: {
+      convertToPlainText: async (html) => html.replace(/<[^>]*>/g, " ").trim(),
+    },
     paginate,
     folders: {
       query: async () => folders,
@@ -66,6 +80,7 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
         return paginate(messages[folderId]);
       },
       continueList,
+      listInlineTextParts,
       onNewMailReceived: event(),
       onCopied: event(),
       onMoved: event(),

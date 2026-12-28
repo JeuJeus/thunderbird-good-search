@@ -26,7 +26,18 @@ const createQueue = () => {
 
 const idsOf = (headers) => headers.map((h) => h.id);
 
-export const createIndexService = ({ api, store, session, index = createMessageIndex(), log = console.warn }) => {
+/**
+ * `includes({accountId, folder})` tells whether messages of a folder (path
+ * without leading slash) are indexed at all; call refilter() when it changes.
+ */
+export const createIndexService = ({
+  api,
+  store,
+  session,
+  index = createMessageIndex(),
+  includes = () => true,
+  log = console.warn,
+}) => {
   const serially = createQueue();
   const listeners = new Set();
   let state = "loading";
@@ -38,8 +49,9 @@ export const createIndexService = ({ api, store, session, index = createMessageI
   const status = () => ({ state, messages: index.size(), ...progress });
   const notify = () => listeners.forEach((fn) => fn(status()));
 
-  const upsert = (records) =>
+  const upsert = (all) =>
     serially(async () => {
+      const records = all.filter(includes);
       index.upsert(records);
       await store.putAll(records);
       notify();
@@ -72,6 +84,7 @@ export const createIndexService = ({ api, store, session, index = createMessageI
     await crawl({
       api,
       skip: (folderId) => doneFolders.has(folderId),
+      include: (folder) => includes({ accountId: folder.accountId, folder: (folder.path ?? "").replace(/^\/+/, "") }),
       onPage: async (records) => {
         records.forEach((r) => seen.add(r.id));
         await upsert(records);
@@ -163,6 +176,16 @@ export const createIndexService = ({ api, store, session, index = createMessageI
       for (const event of [folders.onCreated, folders.onRenamed, folders.onMoved, folders.onDeleted]) {
         event.addListener(afterLoad(handlers.foldersChanged));
       }
+    },
+    /**
+     * Apply a change of `includes`: drop the messages it now rejects right away,
+     * then crawl everything again to pick up the ones it now accepts.
+     */
+    async refilter() {
+      await ready;
+      const rejected = index.snapshot().entries.filter(({ record }) => !includes(record)).map(({ record }) => record.id);
+      if (rejected.length) await remove(rejected);
+      resync();
     },
     /** Load the stored index; resolves once it is searchable. Crawling goes on in the background. */
     async start() {

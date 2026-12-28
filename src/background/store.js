@@ -2,11 +2,17 @@
 //
 // IndexedDB persistence for the index, and a marker in storage.session telling
 // whether the stored index belongs to the running Thunderbird session.
+//
+// Message text is kept apart, keyed by the Message-ID header, so it outlives
+// the session: `bodyTokens` holds each message's words (loaded at start-up to
+// build the body index), `bodyTexts` its text (read only for snippets).
 
 const DB_NAME = "good-search";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const RECORDS = "records";
 const META = "meta";
+const BODY_TOKENS = "bodyTokens";
+const BODY_TEXTS = "bodyTexts";
 const SESSION_KEY = "indexSession";
 
 const promised = (request) =>
@@ -21,6 +27,8 @@ const openDatabase = (indexedDB) => {
     const db = request.result;
     if (!db.objectStoreNames.contains(RECORDS)) db.createObjectStore(RECORDS, { keyPath: "id" });
     if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
+    if (!db.objectStoreNames.contains(BODY_TOKENS)) db.createObjectStore(BODY_TOKENS, { keyPath: "key" });
+    if (!db.objectStoreNames.contains(BODY_TEXTS)) db.createObjectStore(BODY_TEXTS, { keyPath: "key" });
   };
   return promised(request);
 };
@@ -52,6 +60,39 @@ export const createIdbStore = (indexedDB = globalThis.indexedDB) => {
       }),
     getMeta: (key) => transaction([META], "readonly", (meta) => meta.get(key)),
     setMeta: (key, value) => transaction([META], "readwrite", (meta) => meta.put(value, key)),
+
+    /** The words of every stored message text, in batches of `[{key, tokens: string[]}]`. */
+    async *loadBodyTokens(batchSize = 2000) {
+      let after;
+      for (;;) {
+        const range = after === undefined ? null : IDBKeyRange.lowerBound(after, true);
+        const rows = await transaction([BODY_TOKENS], "readonly", (tokens) => tokens.getAll(range, batchSize));
+        if (rows.length === 0) return;
+        yield rows.map(({ key, tokens }) => ({ key, tokens: tokens ? tokens.split(" ") : [] }));
+        if (rows.length < batchSize) return;
+        after = rows.at(-1).key;
+      }
+    },
+    /** Store `[{key, tokens: string[], text}]`. */
+    putBodies: (list) =>
+      transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", (tokens, texts) =>
+        list.forEach(({ key, tokens: words, text }) => {
+          tokens.put({ key, tokens: words.join(" ") });
+          texts.put({ key, text });
+        }),
+      ),
+    deleteBodies: (keys) =>
+      transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", (tokens, texts) =>
+        keys.forEach((key) => {
+          tokens.delete(key);
+          texts.delete(key);
+        }),
+      ),
+    /** Map of key to text, for the keys that have one. */
+    getBodyTexts: async (keys) => {
+      const requests = await transaction([BODY_TEXTS], "readonly", (texts) => keys.map((key) => texts.get(key)));
+      return new Map(requests.map((request) => request.result).filter(Boolean).map(({ key, text }) => [key, text]));
+    },
   };
 };
 

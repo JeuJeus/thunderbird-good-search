@@ -11,7 +11,7 @@ const input = document.getElementById("query");
 const list = document.getElementById("results");
 const statusLine = document.getElementById("status");
 
-const state = { seq: 0, results: [], selected: -1, status: null, total: 0 };
+const state = { seq: 0, query: null, results: [], selected: -1, status: null, total: 0 };
 const port = api.runtime.connect({ name: "search" });
 
 // --- rendering -------------------------------------------------------------
@@ -26,7 +26,7 @@ const el = (tag, className, children = []) => {
 const highlighted = (text, positions) =>
   segments(text, positions).map(({ text: part, match }) => (match ? el("mark", "", [part]) : part));
 
-const resultRow = ({ record, highlights }, index) => {
+const resultRow = ({ record, highlights, snippet }, index) => {
   const author = displayAuthor(record.author, highlights.author);
   const meta = [...highlighted(author.text, author.positions), el("span", "sep", [" · "]), ...highlighted(record.folder, highlights.folder)];
   if (highlights.recipients) meta.push(el("span", "sep", [" → "]), ...highlighted(record.recipients, highlights.recipients));
@@ -38,6 +38,7 @@ const resultRow = ({ record, highlights }, index) => {
       el("span", "date", [formatDate(record.date, Date.now())]),
     ]),
     el("div", "line", [el("span", "meta", meta)]),
+    ...(snippet ? [el("div", "line", [el("span", "snippet", highlighted(snippet.text, snippet.positions))])] : []),
   ]);
   row.id = `result-${index}`;
   row.setAttribute("role", "option");
@@ -47,9 +48,16 @@ const resultRow = ({ record, highlights }, index) => {
   return row;
 };
 
+/** Progress of the text index while it reads messages, e.g. " · text 41,200/100,000". */
+const textProgress = (text) => {
+  if (text?.state === "loading") return ` · loading text index (${text.done.toLocaleString()})`;
+  if (text?.state === "indexing") return ` · text ${text.done.toLocaleString()}/${text.total.toLocaleString()}`;
+  return "";
+};
+
 const statusText = ({ status, total, results }) => {
   if (!status) return "";
-  const count = `${status.messages.toLocaleString()} messages`;
+  const count = `${status.messages.toLocaleString()} messages${textProgress(status.text)}`;
   const found = input.value.trim() ? `${total.toLocaleString()} found · ` : "";
   if (status.state === "loading") return "Loading index…";
   if (status.state === "indexing") return `${found}Indexing… ${count} (${status.foldersDone}/${status.foldersTotal} folders)`;
@@ -98,7 +106,16 @@ const runSearch = () => {
 
 port.onMessage.addListener((message) => {
   if (message.type === "results" && message.seq === state.seq) {
-    Object.assign(state, { results: message.results, total: message.total, status: message.status, selected: message.results.length ? 0 : -1 });
+    // The same query again (re-run while indexing) keeps the selected message selected.
+    const kept = message.query === state.query ? state.results[state.selected]?.record.id : undefined;
+    const at = message.results.findIndex((hit) => hit.record.id === kept);
+    Object.assign(state, {
+      query: message.query,
+      results: message.results,
+      total: message.total,
+      status: message.status,
+      selected: at >= 0 ? at : message.results.length ? 0 : -1,
+    });
     render();
   } else if (message.type === "status") {
     state.status = message.status;
@@ -106,10 +123,16 @@ port.onMessage.addListener((message) => {
   }
 });
 
-// While indexing, re-run the search now and then so new matches show up.
+// While indexing (headers or text), re-run the search now and then so new matches show up.
 setInterval(() => {
-  if (state.status?.state === "indexing") runSearch();
+  if (state.status?.state === "indexing" || ["loading", "indexing"].includes(state.status?.text?.state)) runSearch();
 }, RESEARCH_WHILE_INDEXING_MS);
+
+document.getElementById("settings").addEventListener("click", async (event) => {
+  event.preventDefault();
+  await api.runtime.openOptionsPage();
+  close();
+});
 
 input.addEventListener("input", runSearch);
 input.addEventListener("keydown", (event) => {

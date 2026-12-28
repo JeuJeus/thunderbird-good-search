@@ -86,3 +86,21 @@ test("subscribers hear about indexing progress until ready", async () => {
   assert.equal(states.at(-1), "ready");
   assert.ok(states.includes("indexing"));
 });
+
+test("excluded folders are neither crawled nor fed by live events", async () => {
+  let excluded = new Set(["Work"]);
+  const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox)], Work: [header(3, work)] } });
+  const service = createIndexService({ api, store: fakeStore(), session: fakeSession(), includes: (r) => !excluded.has(r.folder), log: () => {} });
+  service.register();
+  await service.start();
+  await service.idle();
+  assert.deepEqual(api.listed, ["INBOX"]);
+  assert.equal(service.status().foldersTotal, 1);
+  await api.messages.onNewMailReceived.fire(work, api.paginate([header(9, work)]));
+  assert.deepEqual(indexedIds(service), [1]);
+
+  excluded = new Set(["INBOX"]);
+  await service.refilter();
+  await service.idle();
+  assert.deepEqual(indexedIds(service), [3]);
+});

@@ -5,6 +5,7 @@
 //   "some phrase"   exact (substring) match
 //   from: f:        author        to: t:      recipients (to, cc, bcc)
 //   subject: s:     subject       in: folder: folder path
+//   body: b:        message text only (see body-index.js)
 //   -term           exclude matches
 //   is:unread is:read is:flagged is:starred
 
@@ -19,6 +20,8 @@ const FIELD_PREFIXES = {
   s: "subject",
   in: "folder",
   folder: "folder",
+  body: "body",
+  b: "body",
 };
 
 const FLAG_VALUES = {
@@ -50,7 +53,7 @@ const parseToken = (token) => {
   const field = FIELD_PREFIXES[key];
   const { quoted, text } = unquote(field ? rest : body);
   if (!text) return null;
-  return { kind: "term", field: field ?? "any", value: normalize(text), exact: quoted, negate };
+  return { kind: "term", field: field ?? "any", value: normalize(text), raw: text, exact: quoted, negate };
 };
 
 /** Parse a raw query string into match terms and flag filters. */

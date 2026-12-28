@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { snippet } from "../../src/core/snippet.js";
+
+const marked = ({ text, positions }) => positions.map((i) => text[i]).join("");
+
+test("shows the text around the first match, all matches highlighted", () => {
+  const s = snippet("Hello Anna, your Radon Regard 9.0 has shipped. Enjoy the radon!", ["rad", "regard"]);
+  assert.equal(s.text, "Hello Anna, your Radon Regard 9.0 has shipped. Enjoy the radon!");
+  assert.equal(marked(s), "RadRegardrad");
+});
+
+test("only matches at word starts, like the index", () => {
+  assert.equal(snippet("paradox", ["rad"]), null);
+});
+
+test("cuts long text at a word before the match and marks the cuts", () => {
+  const text = `${"lorem ipsum ".repeat(20)}the Radon bike ${"dolor ".repeat(50)}`;
+  const s = snippet(text, ["radon"], 60);
+  assert.ok(s.text.startsWith("…"));
+  assert.ok(s.text.endsWith("…"));
+  assert.ok(s.text.length <= 62);
+  assert.equal(marked(s), "Radon");
+  assert.ok(!s.text.startsWith("…orem"), "starts at a word");
+});
+
+test("nothing for empty text or no match", () => {
+  assert.equal(snippet("", ["x"]), null);
+  assert.equal(snippet("abc", ["zz"]), null);
+});

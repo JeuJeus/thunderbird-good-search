@@ -55,53 +55,94 @@ const termHighlight = (term, text) => {
   return best;
 };
 
+const isBodyTerm = (term) => term.field === "body";
+
 const isExcludedBy = (term, text) => fieldsOf(term).some((field) => text[field].includes(term.value));
 
-/** Turn a parsed query into a function scoring a prepared record, or returning NO_MATCH. */
-const compileQuery = ({ terms, flags }) => {
+/** Free words shorter than this are not looked up in the message text: they would match nearly everything. */
+export const MIN_FREE_BODY_TERM = 3;
+/** A match in the text only scores this much per character: below most header matches. */
+const BODY_SCORE_PER_CHAR = 8;
+
+/** The documents of `body` matching `term`, or null where the text is not searched or nothing matches. */
+const bodySetOf = (body, term) => {
+  if (!body) return null;
+  if (isBodyTerm(term) || (term.field === "any" && term.value.length >= MIN_FREE_BODY_TERM)) return body.match(term);
+  return null;
+};
+
+/**
+ * Turn a parsed query into a function scoring a prepared record, or returning NO_MATCH.
+ * With a body index, a free word matches if it is in the headers or in the text;
+ * a body: term only in the text.
+ */
+const compileQuery = ({ terms, flags }, body) => {
   const flagEntries = Object.entries(flags);
   const positive = terms.filter((term) => !term.negate);
-  const negative = terms.filter((term) => term.negate);
+  const negative = terms.filter((term) => term.negate && (!isBodyTerm(term) || body));
+  const bodySets = positive.map((term) => bodySetOf(body, term));
+  if (positive.some((term, i) => isBodyTerm(term) && !bodySets[i])) return () => NO_MATCH;
+  const negativeSets = negative.map((term) => (isBodyTerm(term) ? bodySetOf(body, term) : null));
+  const bodyScores = positive.map((term) => term.value.length * BODY_SCORE_PER_CHAR);
   const mightMatch = (term, all) => (term.exact ? all.includes(term.value) : isSubsequence(term.value, all));
+  const inText = (set, doc) => set !== null && doc >= 0 && set[doc] === 1;
+  const usesText = bodySets.some(Boolean) || negativeSets.some(Boolean);
 
   return (entry) => {
     const { record, text } = entry;
     for (let i = 0; i < flagEntries.length; i++) {
       if (record[flagEntries[i][0]] !== flagEntries[i][1]) return NO_MATCH;
     }
-    for (let i = 0; i < positive.length; i++) if (!mightMatch(positive[i], text.all)) return NO_MATCH;
-    for (let i = 0; i < negative.length; i++) if (isExcludedBy(negative[i], text)) return NO_MATCH;
+    for (let i = 0; i < positive.length; i++) {
+      if (!bodySets[i] && !mightMatch(positive[i], text.all)) return NO_MATCH;
+    }
+    const doc = usesText ? body.docOf(record.headerMessageId) : -1;
+    for (let i = 0; i < negative.length; i++) {
+      if (negativeSets[i] ? inText(negativeSets[i], doc) : !isBodyTerm(negative[i]) && isExcludedBy(negative[i], text)) {
+        return NO_MATCH;
+      }
+    }
     let total = 0;
     for (let i = 0; i < positive.length; i++) {
-      const s = termScore(positive[i], text);
-      if (s === NO_MATCH) return NO_MATCH;
+      const term = positive[i];
+      let s = isBodyTerm(term) || !mightMatch(term, text.all) ? NO_MATCH : termScore(term, text);
+      if (s === NO_MATCH) {
+        if (!inText(bodySets[i], doc)) return NO_MATCH;
+        s = bodyScores[i];
+      }
       total += s;
     }
     return total;
   };
 };
 
-const highlightsOf = (text, terms) =>
-  terms
-    .filter((term) => !term.negate)
-    .map((term) => termHighlight(term, text))
-    .reduce(
-      (highlights, { field, positions }) => ({
-        ...highlights,
-        [field]: [...new Set([...(highlights[field] ?? []), ...positions])].sort((a, b) => a - b),
-      }),
-      {},
-    );
+/** Highlights in the header fields, and the terms that only matched the text. */
+const highlightsOf = (text, terms) => {
+  const highlights = {};
+  const bodyTerms = [];
+  for (const term of terms) {
+    if (term.negate) continue;
+    const hit = isBodyTerm(term) ? null : termHighlight(term, text);
+    if (!hit) {
+      bodyTerms.push(term.value);
+      continue;
+    }
+    highlights[hit.field] = [...new Set([...(highlights[hit.field] ?? []), ...hit.positions])].sort((a, b) => a - b);
+  }
+  return { highlights, bodyTerms };
+};
 
 const byScoreThenDate = (a, b) => b.score - a.score || b.entry.record.date - a.entry.record.date;
 
 /**
- * Search prepared records.
- * @returns {{total: number, results: {record, score, highlights}[], matched: object[]}}
+ * Search prepared records. `body` is an optional body index (core/body-index.js)
+ * to look words up in the message text too.
+ * @returns {{total: number, results: {record, score, highlights, bodyTerms}[], matched: object[]}}
  *   `matched` holds every matching prepared entry, for incremental narrowing.
+ *   `bodyTerms` are the values of the terms that matched only in the text.
  */
-export const search = (prepared, query, { now = Date.now(), limit = 50 } = {}) => {
-  const scoreOf = compileQuery(query);
+export const search = (prepared, query, { now = Date.now(), limit = 50, body = null } = {}) => {
+  const scoreOf = compileQuery(query, body);
   const top = createTopK(limit, byScoreThenDate);
   const matched = [];
   for (const entry of prepared) {
@@ -117,7 +158,7 @@ export const search = (prepared, query, { now = Date.now(), limit = 50 } = {}) =
     results: top.items().map(({ entry, score }) => ({
       record: entry.record,
       score,
-      highlights: highlightsOf(entry.text, query.terms),
+      ...highlightsOf(entry.text, query.terms),
     })),
   };
 };

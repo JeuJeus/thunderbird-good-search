@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Good Search settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h1>Good Search</h1>
+  <p class="hint">
+    Choose what is searched. <strong>Search</strong> off leaves an account or folder out completely.
+    <strong>Text</strong> off still finds its mail by subject, sender and recipients, but never reads
+    the message text, so nothing is downloaded for it. Both apply to all subfolders, too.
+  </p>
+  <table>
+    <thead>
+      <tr><th class="name">Account / folder</th><th>Search</th><th>Text</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="status" class="hint" role="status"></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>
