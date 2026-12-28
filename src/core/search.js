@@ -3,12 +3,13 @@
 import { normalize } from "./normalize.js";
 import { fuzzyScore, exactScore, fuzzyMatch, exactMatch, isSubsequence, NO_MATCH } from "./fuzzy.js";
 import { createTopK } from "./top-k.js";
-import { placeOf } from "./record.js";
+import { placeOf, tagTextOf } from "./record.js";
 import { inDateRange } from "./query.js";
 
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"];
 
-const FIELD_WEIGHTS = { subject: 1, author: 1, recipients: 0.7, folder: 0.5 };
+// Tags are only searched with tag:, so free words keep matching what a row shows first.
+const FIELD_WEIGHTS = { subject: 1, author: 1, recipients: 0.7, folder: 0.5, tags: 1 };
 
 const RECENCY_MAX_BONUS = 24;
 /** Messages in Trash or Junk (record.discarded) score this fraction: found, but below the rest. */
@@ -27,8 +28,9 @@ export const prepare = (record) => {
   const author = normalize(record.author);
   const recipients = normalize(record.recipients);
   const folder = normalize(placeOf(record));
-  const all = [subject, author, recipients, folder].join(FIELD_SEPARATOR);
-  return { record, text: { subject, author, recipients, folder, all } };
+  const tags = normalize(tagTextOf(record));
+  const all = [subject, author, recipients, folder, tags].join(FIELD_SEPARATOR);
+  return { record, text: { subject, author, recipients, folder, tags, all } };
 };
 
 const recencyBonus = (date, now) => {

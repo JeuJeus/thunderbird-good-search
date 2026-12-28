@@ -26,6 +26,7 @@ test("maps a MessageHeader onto a plain, serializable record", () => {
     date: Date.parse("2026-03-01T10:00:00Z"),
     read: false,
     flagged: true,
+    tags: [],
     folderId: "acc1://INBOX/Work",
     accountId: "acc1",
     folder: "INBOX/Work",

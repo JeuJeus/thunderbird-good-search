@@ -25,6 +25,17 @@ export const displayPlace = ({ account, folder }, positions = []) => {
   };
 };
 
+/** Split highlight positions in a record's tag text (record.js tagTextOf) between its tag names. */
+export const displayTags = (names = [], positions = [], separator = ", ") => {
+  let start = 0;
+  return names.map((name) => {
+    const end = start + name.length;
+    const part = { text: name, positions: positions.filter((p) => p >= start && p < end).map((p) => p - start) };
+    start = end + separator.length;
+    return part;
+  });
+};
+
 // Colors that tell accounts apart, readable in light and dark mode; the most distinct first.
 export const ACCOUNT_COLORS = ["#0a84ff", "#f76b15", "#30a46c", "#8e4ec6", "#e5484d", "#12a594", "#d6409f", "#c99400"];
 

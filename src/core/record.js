@@ -11,9 +11,15 @@ export const folderPath = (path) => (path ?? "").replace(/^\/+|\/+$/g, "");
  */
 export const placeOf = ({ account, folder }) => (account ? `${account}/${folder}` : folder);
 
+export const TAG_SEPARATOR = ", ";
+
+/** A record's tag names as one string, as `tag:` matches them. */
+export const tagTextOf = ({ tagNames }) => (tagNames ?? []).join(TAG_SEPARATOR);
+
 /**
  * Map a Thunderbird MessageHeader onto the plain record the index stores.
- * `account` (the account's name) is not in the header: the index service adds it.
+ * `account` (the account's name) and `tagNames` are not in the header: the index
+ * service adds them (background/labels.js).
  */
 export const toRecord = (header) => ({
   id: header.id,
@@ -24,6 +30,7 @@ export const toRecord = (header) => ({
   date: header.date ? new Date(header.date).getTime() : 0,
   read: Boolean(header.read),
   flagged: Boolean(header.flagged),
+  tags: header.tags ?? [],
   folderId: header.folder?.id,
   accountId: header.folder?.accountId,
   folder: folderPath(header.folder?.path),

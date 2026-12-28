@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { actionForKey, moveSelection } from "./keys.js";
-import { segments, displayAuthor, displayPlace, accountColors, formatDate } from "../core/display.js";
+import { segments, displayAuthor, displayPlace, displayTags, accountColors, formatDate } from "../core/display.js";
+import { TAG_SEPARATOR } from "../core/record.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 const LAST_QUERY = "good-search:last-query";
@@ -11,7 +12,16 @@ const input = document.getElementById("query");
 const list = document.getElementById("results");
 const statusLine = document.getElementById("status");
 
-const state = { seq: 0, query: null, results: [], selected: -1, status: null, total: 0, colors: new Map() };
+const state = {
+  seq: 0,
+  query: null,
+  results: [],
+  selected: -1,
+  status: null,
+  total: 0,
+  colors: new Map(),
+  tagColors: new Map(),
+};
 const port = api.runtime.connect({ name: "search" });
 
 // --- rendering -------------------------------------------------------------
@@ -30,15 +40,25 @@ const highlighted = (text, positions) =>
 const placeParts = (record, positions) => {
   const { account, folder } = displayPlace(record, positions);
   if (!account.text) return highlighted(folder.text, folder.positions);
-  const dot = el("span", "account-dot");
-  dot.style.setProperty("--account-color", state.colors.get(record.accountId) ?? "var(--muted)");
   return [
-    dot,
+    dotted("dot", state.colors.get(record.accountId)),
     el("span", "account", highlighted(account.text, account.positions)),
     el("span", "sep", [" / "]),
     ...highlighted(folder.text, folder.positions),
   ];
 };
+
+const dotted = (className, color) => {
+  const dot = el("span", className);
+  dot.style.setProperty("--dot-color", color ?? "var(--muted)");
+  return dot;
+};
+
+/** A chip per tag: a dot in the tag's Thunderbird color, then its name. */
+const tagChips = (record, positions) =>
+  displayTags(record.tagNames, positions, TAG_SEPARATOR).map(({ text, positions: at }, i) =>
+    el("span", "tag", [dotted("dot", state.tagColors.get(record.tags[i])), ...highlighted(text, at)]),
+  );
 
 const resultRow = ({ record, highlights, snippet }, index) => {
   const author = displayAuthor(record.author, highlights.author);
@@ -53,6 +73,7 @@ const resultRow = ({ record, highlights, snippet }, index) => {
   const row = el("li", `result${record.read ? "" : " unread"}`, [
     el("div", "line", [
       el("span", "subject", highlighted(record.subject || "(no subject)", highlights.subject)),
+      ...tagChips(record, highlights.tags),
       ...(record.flagged ? [el("span", "flag", ["★"])] : []),
       el("span", "date", [formatDate(record.date, Date.now())]),
     ]),
@@ -164,14 +185,13 @@ input.addEventListener("keydown", (event) => {
   else if (action.type === "close") close();
 });
 
-// Account colors follow the accounts' order in the folder pane.
-api.accounts
-  .list(false)
-  .then((accounts) => {
-    state.colors = accountColors(accounts);
-    if (state.query !== null) render();
-  })
-  .catch(() => {});
+// Account colors follow the accounts' order in the folder pane; tags have their own.
+Promise.all(
+  [
+    api.accounts.list(false).then((accounts) => (state.colors = accountColors(accounts))),
+    api.messages.tags.list().then((tags) => (state.tagColors = new Map(tags.map((tag) => [tag.key, tag.color])))),
+  ].map((loading) => loading.catch(() => {})),
+).then(() => state.query !== null && render());
 
 // Start where the user left off, with the old query selected so typing replaces it.
 input.value = localStorage.getItem(LAST_QUERY) ?? "";

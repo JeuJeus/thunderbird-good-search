@@ -22,7 +22,7 @@ const settingsLoaded = api.storage.local
   .then((stored) => (settings = normalizeSettings(stored[SETTINGS_KEY])))
   .catch((error) => console.warn("[good-search] could not load the settings:", error));
 
-// Account names and Trash/Junk folders, added to every record.
+// Account names, tag names and Trash/Junk folders, added to every record.
 const labeler = createLabeler({ api });
 const labelsLoaded = labeler.load();
 
@@ -50,8 +50,11 @@ api.storage.onChanged.addListener(async (changes, area) => {
   await bodies.refilter();
 });
 
-const { accounts, folders } = api;
+const { accounts, folders, messages } = api;
 for (const event of [
+  messages.tags.onCreated,
+  messages.tags.onUpdated,
+  messages.tags.onDeleted,
   accounts.onCreated,
   accounts.onUpdated,
   accounts.onDeleted,

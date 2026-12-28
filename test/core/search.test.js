@@ -188,3 +188,12 @@ test("date filters keep messages from a date on, or before it", () => {
   assert.deepEqual(ids(run(records, "older:5d newer:30d")), [10]);
   assert.deepEqual(ids(run(records, "-older:5d")), [1]);
 });
+
+test("tag: matches tag names; free words do not", () => {
+  const records = [rec(1, { tagNames: ["Important", "To Do"] }), rec(2, { subject: "important" })];
+  assert.deepEqual(ids(run(records, "tag:todo")), [1]);
+  assert.deepEqual(ids(run(records, "tag:imp")), [1]);
+  assert.deepEqual(ids(run(records, "important")), [2]);
+  assert.deepEqual(ids(run(records, "-tag:important")), [2]);
+  assert.deepEqual(run(records, "tag:todo").results[0].highlights.tags, [11, 12, 14, 15]);
+});

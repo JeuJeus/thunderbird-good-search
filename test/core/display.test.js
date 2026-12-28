@@ -4,6 +4,7 @@ import {
   segments,
   displayAuthor,
   displayPlace,
+  displayTags,
   accountColors,
   ACCOUNT_COLORS,
   formatDate,
@@ -74,4 +75,12 @@ test("accountColors gives accounts distinct colors in folder pane order, then re
   assert.equal(new Set([...colors.values()]).size, ACCOUNT_COLORS.length);
   assert.equal(colors.get("a0"), ACCOUNT_COLORS[0]);
   assert.equal(colors.get(`a${ACCOUNT_COLORS.length}`), ACCOUNT_COLORS[0]);
+});
+
+test("displayTags splits highlights between the tag names", () => {
+  assert.deepEqual(displayTags(["Important", "To Do"], [0, 1, 11, 12, 14]), [
+    { text: "Important", positions: [0, 1] },
+    { text: "To Do", positions: [0, 1, 3] },
+  ]);
+  assert.deepEqual(displayTags(undefined, [1]), []);
 });

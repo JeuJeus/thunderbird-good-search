@@ -5,6 +5,7 @@ import { createLabeler } from "../../src/background/labels.js";
 const api = (folders, accounts = [{ id: "acc", name: "Work" }]) => ({
   accounts: { list: async () => accounts },
   folders: { query: async () => folders },
+  messages: { tags: { list: async () => [{ key: "$label1", tag: "Important", color: "#FF0000" }] } },
 });
 
 const folders = [
@@ -39,14 +40,26 @@ test("marks messages in Trash, Junk and the folders below them as discarded", as
 
 test("a failing API leaves records unlabeled instead of throwing", async () => {
   const labeler = createLabeler({
-    api: { accounts: { list: async () => Promise.reject(new Error("no")) }, folders: { query: async () => [] } },
+    api: {
+      accounts: { list: async () => Promise.reject(new Error("no")) },
+      folders: { query: async () => [] },
+      messages: { tags: { list: async () => Promise.reject(new Error("no")) } },
+    },
     log: () => {},
   });
   await labeler.load();
-  assert.deepEqual(labeler.label({ accountId: "acc", folder: "INBOX" }), {
+  assert.deepEqual(labeler.label({ accountId: "acc", folder: "INBOX", tags: ["$label1"] }), {
     accountId: "acc",
     folder: "INBOX",
+    tags: ["$label1"],
     account: "",
+    tagNames: ["$label1"],
     discarded: false,
   });
+});
+
+test("adds the names of a message's tags, keeping the key of an unknown tag", async () => {
+  const record = await labeled({ accountId: "acc", folder: "INBOX", tags: ["$label1", "custom"] });
+  assert.deepEqual(record.tagNames, ["Important", "custom"]);
+  assert.deepEqual((await labeled({ accountId: "acc", folder: "INBOX" })).tagNames, []);
 });

@@ -6,6 +6,7 @@
 //   from: f:        author        to: t:      recipients (to, cc, bcc)
 //   subject: s:     subject       in: folder: account and folder path
 //   body: b:        message text only (see body-index.js)
+//   tag:            tag names
 //   -term           exclude matches
 //   is:unread is:read is:flagged is:starred
 //   after: newer:   on or after a date    before: older:  before a date
@@ -25,6 +26,7 @@ const FIELD_PREFIXES = {
   folder: "folder",
   body: "body",
   b: "body",
+  tag: "tags",
 };
 
 const FLAG_VALUES = {

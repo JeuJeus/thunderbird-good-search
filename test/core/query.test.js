@@ -157,3 +157,7 @@ test("refines: a stricter date bound narrows, a looser one does not", () => {
   assert.equal(r("x", "after:2025 x"), false);
   assert.equal(r("after:2025 x", "x"), true);
 });
+
+test("tag: searches the tag names", () => {
+  assert.deepEqual(parseQuery("tag:work").terms, [term("work", { field: "tags" })]);
+});

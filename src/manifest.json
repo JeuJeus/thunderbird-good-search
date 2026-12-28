@@ -30,7 +30,7 @@
       "description": "Open Good Search"
     }
   },
-  "permissions": ["accountsRead", "messagesRead", "storage"],
+  "permissions": ["accountsRead", "messagesRead", "messagesTagsList", "storage"],
   "options_ui": {
     "page": "options/options.html"
   }
