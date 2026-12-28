@@ -19,7 +19,7 @@ const rec = (id, fields = {}) =>
     ...fields,
   });
 
-const run = (records, q, options = {}) => search(records, parseQuery(q), { now: NOW, ...options });
+const run = (records, q, options = {}) => search(records, parseQuery(q, NOW), { now: NOW, ...options });
 const ids = (result) => result.results.map((r) => r.record.id);
 
 test("an empty query lists the newest messages first", () => {
@@ -178,4 +178,13 @@ test("messages in Trash or Junk rank below the rest, but are still found", () =>
   assert.deepEqual(ids(run(records, "invoice")), [2, 1]);
   assert.deepEqual(ids(run(records, "")), [2, 1]);
   assert.deepEqual(ids(run([records[0]], "invoice")), [1]);
+});
+
+test("date filters keep messages from a date on, or before it", () => {
+  const records = [rec(1), rec(10), rec(40)];
+  const at = (days) => new Date(NOW - days * DAY).toISOString().slice(0, 10);
+  assert.deepEqual(ids(run(records, `after:${at(20)}`)), [1, 10]);
+  assert.deepEqual(ids(run(records, `before:${at(20)}`)), [40]);
+  assert.deepEqual(ids(run(records, "older:5d newer:30d")), [10]);
+  assert.deepEqual(ids(run(records, "-older:5d")), [1]);
 });

@@ -14,7 +14,7 @@ export const createSearchSession = ({ onScan = () => {} } = {}) => {
 
   return {
     search(index, input, options) {
-      const query = parseQuery(input);
+      const query = parseQuery(input, options?.now);
       const version = `${index.version}:${options?.body?.version() ?? ""}`;
       const narrow = previous && previous.version === version && refines(query, previous.query);
       const entries = narrow ? previous.matched : index.entries;

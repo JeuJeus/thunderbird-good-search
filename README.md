@@ -8,17 +8,19 @@ Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anyw
 
 Press **Alt+Shift+Space** or click the toolbar button.
 
-| Query                              | Matches                                                          |
-| ---------------------------------- | ---------------------------------------------------------------- |
-| `inv mar`                          | each word fuzzily in the headers, or as a word start in the text |
-| `"project x"`                      | exact phrase                                                     |
-| `from:` `f:`                       | sender                                                           |
-| `to:` `t:`                         | recipients (To, Cc, Bcc)                                         |
-| `subject:` `s:`                    | subject                                                          |
-| `in:` `folder:`                    | account and folder path: `in:work/inbox`                         |
-| `body:` `b:`                       | message text only                                                |
-| `-word` `-from:noreply`            | exclude                                                          |
-| `is:unread` `is:read` `is:flagged` | message state (`is:starred` = `is:flagged`)                      |
+| Query                               | Matches                                                          |
+| ----------------------------------- | ---------------------------------------------------------------- |
+| `inv mar`                           | each word fuzzily in the headers, or as a word start in the text |
+| `"project x"`                       | exact phrase                                                     |
+| `from:` `f:`                        | sender                                                           |
+| `to:` `t:`                          | recipients (To, Cc, Bcc)                                         |
+| `subject:` `s:`                     | subject                                                          |
+| `in:` `folder:`                     | account and folder path: `in:work/inbox`                         |
+| `body:` `b:`                        | message text only                                                |
+| `-word` `-from:noreply`             | exclude                                                          |
+| `is:unread` `is:read` `is:flagged`  | message state (`is:starred` = `is:flagged`)                      |
+| `after:2025-01` `before:2025-03-15` | date, local time: from that year, month or day on, or before it  |
+| `newer:30d` `older:6m`              | age in days, weeks, months or years (`d` `w` `m` `y`)            |
 
 - Case and accents are ignored: `muller` finds `Müller`.
 - Free words need 3+ characters to be looked up in the message text.

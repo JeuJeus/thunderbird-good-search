@@ -5,11 +5,11 @@ import { parseQuery } from "../../src/core/query.js";
 const term = (value, extra = {}) => ({ field: "any", value, raw: value, exact: false, negate: false, ...extra });
 
 test("splits plain words into fuzzy terms over all fields", () => {
-  assert.deepEqual(parseQuery("foo  bar"), { terms: [term("foo"), term("bar")], flags: {} });
+  assert.deepEqual(parseQuery("foo  bar"), { terms: [term("foo"), term("bar")], flags: {}, dates: [] });
 });
 
 test("an empty or blank query has no terms", () => {
-  assert.deepEqual(parseQuery("   "), { terms: [], flags: {} });
+  assert.deepEqual(parseQuery("   "), { terms: [], flags: {}, dates: [] });
 });
 
 test("normalizes values", () => {
@@ -76,7 +76,7 @@ test("is: flags", () => {
 });
 
 test("unknown is: values are matched literally", () => {
-  assert.deepEqual(parseQuery("is:weird"), { terms: [term("is:weird")], flags: {} });
+  assert.deepEqual(parseQuery("is:weird"), { terms: [term("is:weird")], flags: {}, dates: [] });
 });
 
 import { refines } from "../../src/core/query.js";
@@ -119,4 +119,41 @@ test("refines: negated terms and flags must be kept unchanged", () => {
 
 test("refines handles characters outside the BMP", () => {
   assert.equal(refines(parseQuery("🎉x"), parseQuery("🎉")), true);
+});
+
+const NOW = new Date(2026, 5, 15, 10, 30, 45).getTime();
+const dates = (q) => parseQuery(q, NOW).dates;
+
+test("date filters take a year, a month or a day, in local time", () => {
+  assert.deepEqual(dates("after:2025"), [{ op: "after", at: new Date(2025, 0, 1).getTime() }]);
+  assert.deepEqual(dates("after:2025-03"), [{ op: "after", at: new Date(2025, 2, 1).getTime() }]);
+  assert.deepEqual(dates("before:2025-03-09"), [{ op: "before", at: new Date(2025, 2, 9).getTime() }]);
+  assert.deepEqual(dates("before:2025/3/9"), dates("before:2025-03-09"));
+});
+
+test("date filters take an age, counted back from the current minute", () => {
+  const minute = new Date(2026, 5, 15, 10, 30).getTime();
+  assert.deepEqual(dates("older:30d"), [{ op: "before", at: minute - 30 * 86_400_000 }]);
+  assert.deepEqual(dates("newer:2w"), [{ op: "after", at: minute - 14 * 86_400_000 }]);
+  assert.deepEqual(dates("newer:6m"), [{ op: "after", at: new Date(2025, 11, 15, 10, 30).getTime() }]);
+  assert.deepEqual(dates("older:1Y"), [{ op: "before", at: new Date(2025, 5, 15, 10, 30).getTime() }]);
+});
+
+test("a negated date filter flips its direction", () => {
+  assert.deepEqual(dates("-after:2025"), dates("before:2025"));
+  assert.deepEqual(dates("-older:30d"), dates("newer:30d"));
+});
+
+test("incomplete or invalid date filters are ignored, not searched for", () => {
+  for (const q of ["after:", "after:20", "after:2025-", "after:2025-13", "before:2025-02-30", "older:30", "older:d"]) {
+    assert.deepEqual(parseQuery(q, NOW), { terms: [], flags: {}, dates: [] }, q);
+  }
+});
+
+test("refines: a stricter date bound narrows, a looser one does not", () => {
+  assert.equal(r("after:2025-06 x", "after:2025 x"), true);
+  assert.equal(r("after:2024 x", "after:2025 x"), false);
+  assert.equal(r("before:2024", "before:2025"), true);
+  assert.equal(r("x", "after:2025 x"), false);
+  assert.equal(r("after:2025 x", "x"), true);
 });

@@ -4,6 +4,7 @@ import { normalize } from "./normalize.js";
 import { fuzzyScore, exactScore, fuzzyMatch, exactMatch, isSubsequence, NO_MATCH } from "./fuzzy.js";
 import { createTopK } from "./top-k.js";
 import { placeOf } from "./record.js";
+import { inDateRange } from "./query.js";
 
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"];
 
@@ -82,7 +83,7 @@ const bodySetOf = (body, term) => {
  * With a body index, a free word matches if it is in the headers or in the text;
  * a body: term only in the text.
  */
-const compileQuery = ({ terms, flags }, body) => {
+const compileQuery = ({ terms, flags, dates = [] }, body) => {
   const flagEntries = Object.entries(flags);
   const positive = terms.filter((term) => !term.negate);
   const negative = terms.filter((term) => term.negate && (!isBodyTerm(term) || body));
@@ -99,6 +100,7 @@ const compileQuery = ({ terms, flags }, body) => {
     for (let i = 0; i < flagEntries.length; i++) {
       if (record[flagEntries[i][0]] !== flagEntries[i][1]) return NO_MATCH;
     }
+    if (dates.length && !inDateRange(dates, record.date)) return NO_MATCH;
     for (let i = 0; i < positive.length; i++) {
       if (!bodySets[i] && !mightMatch(positive[i], text.all)) return NO_MATCH;
     }

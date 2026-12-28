@@ -8,6 +8,8 @@
 //   body: b:        message text only (see body-index.js)
 //   -term           exclude matches
 //   is:unread is:read is:flagged is:starred
+//   after: newer:   on or after a date    before: older:  before a date
+//                   dates: 2025, 2025-01, 2025-01-15 (local time); ages: 30d 2w 6m 1y
 
 import { normalize } from "./normalize.js";
 import { isSubsequence } from "./fuzzy.js";
@@ -32,6 +34,43 @@ const FLAG_VALUES = {
   starred: ["flagged", true],
 };
 
+// "after" keeps messages from `at` on, "before" those older than `at`.
+const DATE_PREFIXES = { after: "after", newer: "after", before: "before", older: "before" };
+const FLIPPED = { after: "before", before: "after" };
+
+const ABSOLUTE_DATE = /^(\d{4})(?:[-/.](\d{1,2})(?:[-/.](\d{1,2}))?)?$/;
+const AGE = /^(\d+)([dwmy])$/i;
+const MINUTE_MS = 60_000;
+
+/** Start of the given local day, or null if there is no such day. */
+const localDate = (year, month, day) => {
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date.getTime() : null;
+};
+
+/** `now` minus an age like "30d", calendar-aware for months and years. */
+const ago = (now, count, unit) => {
+  const date = new Date(now);
+  if (unit === "d") date.setDate(date.getDate() - count);
+  else if (unit === "w") date.setDate(date.getDate() - 7 * count);
+  else if (unit === "m") date.setMonth(date.getMonth() - count);
+  else date.setFullYear(date.getFullYear() - count);
+  return date.getTime();
+};
+
+/** The time a date filter's value stands for, or null while it is incomplete or invalid. */
+export const parseDateValue = (value, now) => {
+  const absolute = value.match(ABSOLUTE_DATE);
+  if (absolute) {
+    const [, year, month = "1", day = "1"] = absolute;
+    return localDate(Number(year), Number(month), Number(day));
+  }
+  const age = value.match(AGE);
+  // Ages count from the start of the minute, so the bound stays put while the user types on.
+  if (age) return ago(Math.floor(now / MINUTE_MS) * MINUTE_MS, Number(age[1]), age[2].toLowerCase());
+  return null;
+};
+
 const TOKEN = /[^\s"]*"[^"]*"?|\S+/g;
 const PREFIXED = /^([a-z]+):(.*)$/is;
 
@@ -40,7 +79,7 @@ const unquote = (raw) => {
   return { quoted, text: quoted ? raw.replace(/^"|"$/g, "") : raw };
 };
 
-const parseToken = (token) => {
+const parseToken = (token, now) => {
   const negate = token.length > 1 && token.startsWith("-");
   const body = negate ? token.slice(1) : token;
   const [, prefix = "", rest = ""] = body.match(PREFIXED) ?? [];
@@ -51,24 +90,36 @@ const parseToken = (token) => {
     return { kind: "flag", flag, value: negate ? !value : value };
   }
 
+  if (DATE_PREFIXES[key]) {
+    const at = parseDateValue(rest, now);
+    const op = DATE_PREFIXES[key];
+    return at === null ? null : { kind: "date", op: negate ? FLIPPED[op] : op, at };
+  }
+
   const field = FIELD_PREFIXES[key];
   const { quoted, text } = unquote(field ? rest : body);
   if (!text) return null;
   return { kind: "term", field: field ?? "any", value: normalize(text), raw: text, exact: quoted, negate };
 };
 
-/** Parse a raw query string into match terms and flag filters. */
-export const parseQuery = (input) =>
+const addTo = (query, { kind, ...item }) => {
+  if (kind === "flag") return { ...query, flags: { ...query.flags, [item.flag]: item.value } };
+  if (kind === "date") return { ...query, dates: [...query.dates, item] };
+  return { ...query, terms: [...query.terms, item] };
+};
+
+/**
+ * Parse a raw query string into match terms, flag filters and date filters
+ * (`{op: "after" | "before", at}`, `at` in ms); `now` anchors ages like 30d.
+ */
+export const parseQuery = (input, now = Date.now()) =>
   (input.match(TOKEN) ?? [])
-    .map(parseToken)
+    .map((token) => parseToken(token, now))
     .filter(Boolean)
-    .reduce(
-      (query, { kind, ...item }) =>
-        kind === "flag"
-          ? { ...query, flags: { ...query.flags, [item.flag]: item.value } }
-          : { ...query, terms: [...query.terms, item] },
-      { terms: [], flags: {} },
-    );
+    .reduce(addTo, { terms: [], flags: {}, dates: [] });
+
+/** Whether a record's date passes every date filter. */
+export const inDateRange = (dates, date) => dates.every(({ op, at }) => (op === "after" ? date >= at : date < at));
 
 /** Every record matching `term` also matches `previous`. */
 const implies = (term, previous) =>
@@ -86,6 +137,9 @@ export const refines = (next, previous) => {
   const negative = next.terms.filter((t) => t.negate);
   return (
     Object.entries(previous.flags).every(([flag, value]) => next.flags[flag] === value) &&
+    previous.dates.every((old) =>
+      next.dates.some((d) => d.op === old.op && (old.op === "after" ? d.at >= old.at : d.at <= old.at)),
+    ) &&
     previous.terms.every((old) =>
       old.negate ? negative.some((t) => sameTerm(t, old)) : positive.some((t) => implies(t, old)),
     )
