@@ -81,7 +81,7 @@ export const createBodyService = ({
     const stale = [];
     for (const { record } of headers.index.snapshot().entries) {
       const key = keyOf(record);
-      if (!key || !readsText(record)) continue;
+      if (!key || !readsText(record) || record.headersOnly) continue;
       keys.add(key);
       if (failed.has(record.id) || seen.has(key)) continue;
       const list = !index.has(key) ? unread : index.isStale(key) ? stale : null;

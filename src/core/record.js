@@ -31,6 +31,8 @@ export const toRecord = (header) => ({
   read: Boolean(header.read),
   flagged: Boolean(header.flagged),
   tags: header.tags ?? [],
+  // Only the headers were downloaded (a POP option): there is no text to read.
+  headersOnly: Boolean(header.headersOnly),
   folderId: header.folder?.id,
   accountId: header.folder?.accountId,
   folder: folderPath(header.folder?.path),

@@ -46,6 +46,7 @@ Open **Settings** in the search window's footer. Per account and folder (inherit
 
 - **Search** off: not indexed, never found.
 - **Text** off: found by its headers, but the message text is never read.
+- Server accounts (IMAP, News, Exchange) are marked while **Text** is on: reading their text downloads mail not stored offline.
 
 ## Good to know
 

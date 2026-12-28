@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { SETTINGS_KEY, normalizeSettings } from "../core/settings.js";
-import { rowsOf, toggled, visibleRows, exclusionsInside } from "./rows.js";
+import { rowsOf, toggled, visibleRows, exclusionsInside, accountTypeOf } from "./rows.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
 const body = document.getElementById("rows");
@@ -57,6 +57,16 @@ const nameCell = (row, all) => {
     label.addEventListener("click", () => cell.querySelector("button.twisty").click());
   }
   cell.append(disclosure(row), label);
+  const type = accountTypeOf(row.type);
+  if (type) {
+    const tag = document.createElement("span");
+    // On server accounts, say that reading text downloads mail, while it does.
+    const warn = type.remote && row.textRead;
+    tag.className = `type${warn ? " remote" : ""}`;
+    tag.textContent = warn ? `${type.label} · text downloads mail` : type.label;
+    if (warn) tag.title = "Reading message text downloads the messages that are not stored offline.";
+    cell.append(tag);
+  }
   const hidden = row.hasChildren && !expanded.has(row.key) ? exclusionsInside(all, row) : 0;
   if (hidden) {
     const badge = document.createElement("span");

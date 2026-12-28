@@ -158,3 +158,11 @@ test("texts of excluded folders are not read, and dropped when a folder gets exc
   assert.deepEqual(find(env, "radon"), [2]);
   assert.deepEqual([...store.bodies.keys()], ["2@example.com"]);
 });
+
+test("messages with only their headers downloaded are not read", async () => {
+  const env = await setup({
+    mail: [header(1, inbox, { body: "radon", headersOnly: true }), header(2, inbox, { body: "radon" })],
+  });
+  assert.deepEqual(env.api.textRequests, [2]);
+  assert.deepEqual(env.bodies.status(), { state: "ready", done: 1, total: 1 });
+});

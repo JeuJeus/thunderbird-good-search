@@ -27,6 +27,7 @@ test("maps a MessageHeader onto a plain, serializable record", () => {
     read: false,
     flagged: true,
     tags: [],
+    headersOnly: false,
     folderId: "acc1://INBOX/Work",
     accountId: "acc1",
     folder: "INBOX/Work",

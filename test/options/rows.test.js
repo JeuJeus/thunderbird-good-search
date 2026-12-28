@@ -102,3 +102,24 @@ test("counts the exclusions hidden inside a row", () => {
     [2, 1, 0, 0, 0],
   );
 });
+
+test("account rows carry their type; accountTypeOf labels it and marks server accounts", async () => {
+  const { accountTypeOf } = await import("../../src/options/rows.js");
+  const rows = rowsOf(
+    [
+      { ...accounts[0], type: "imap" },
+      { ...accounts[1], type: "none" },
+    ],
+    normalizeSettings(),
+  );
+  assert.deepEqual(
+    rows.filter((r) => r.depth === 0).map((r) => r.type),
+    ["imap", "none"],
+  );
+  assert.equal(rows.find((r) => r.depth > 0).type, undefined);
+  assert.deepEqual(accountTypeOf("imap"), { label: "IMAP", remote: true });
+  assert.deepEqual(accountTypeOf("ews"), { label: "Exchange", remote: true });
+  assert.deepEqual(accountTypeOf("pop3"), { label: "POP3", remote: false });
+  assert.equal(accountTypeOf("something-new"), null);
+  assert.equal(accountTypeOf(undefined), null);
+});

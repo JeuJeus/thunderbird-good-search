@@ -6,6 +6,21 @@
 import { exclusionOf, ownExclusionOf, withExclusion } from "../core/settings.js";
 import { folderPath } from "../core/record.js";
 
+const ACCOUNT_TYPES = {
+  imap: "IMAP",
+  pop3: "POP3",
+  nntp: "News",
+  ews: "Exchange",
+  none: "Local",
+  rss: "Feeds",
+};
+/** Account types whose mail lives on a server: reading text downloads what is not stored offline. */
+const REMOTE_TYPES = new Set(["imap", "nntp", "ews"]);
+
+/** How to label an account's type: `{label, remote}`, or null for an unknown or missing type. */
+export const accountTypeOf = (type) =>
+  ACCOUNT_TYPES[type] ? { label: ACCOUNT_TYPES[type], remote: REMOTE_TYPES.has(type) } : null;
+
 /** Identifies a row across renders, e.g. to remember which ones are expanded. */
 export const rowKey = (accountId, path) => `${accountId}\u0000${path}`;
 
@@ -18,7 +33,7 @@ const subFoldersOf = (account) => account.rootFolder?.subFolders ?? account.fold
  */
 export const rowsOf = (accounts, settings) => {
   const rows = [];
-  const add = (accountId, path, name, depth) => {
+  const add = (accountId, path, name, depth, type) => {
     const effective = exclusionOf(settings, accountId, path);
     const own = ownExclusionOf(settings, accountId, path);
     rows.push({
@@ -27,6 +42,7 @@ export const rowsOf = (accounts, settings) => {
       path,
       name,
       depth,
+      ...(type ? { type } : {}),
       own,
       hasChildren: false,
       searched: effective !== "search",
@@ -44,7 +60,7 @@ export const rowsOf = (accounts, settings) => {
     }
   };
   for (const account of accounts) {
-    add(account.id, "", account.name, 0);
+    add(account.id, "", account.name, 0, account.type);
     const folders = subFoldersOf(account);
     rows.at(-1).hasChildren = folders.length > 0;
     walk(account.id, folders, 1);
