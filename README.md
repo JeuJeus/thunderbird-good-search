@@ -45,6 +45,7 @@ Open **Settings** in the search window's footer. Per account and folder (inherit
 - **First start:** the header index rebuilds each time Thunderbird starts (message ids last one session); this takes seconds. The text index is kept across restarts, so only new mail is read again.
 - **Shortcut:** works in Thunderbird windows only, not system-wide. Change it under Add-ons Manager → gear → **Manage Extension Shortcuts**.
 - **Text matching** is by word start: `gard` does not find "Regard".
+- More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).
 
 ## How it works
 
