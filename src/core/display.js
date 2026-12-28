@@ -33,16 +33,33 @@ export const displayAuthor = (author, positions = []) => {
 
 const DAY_MS = 86_400_000;
 
+const DAY = { year: "numeric", month: "numeric", day: "numeric" };
+const YEAR = { year: "numeric" };
+const TIME = { hour: "2-digit", minute: "2-digit" };
+const WEEKDAY = { weekday: "short" };
+const DAY_AND_MONTH = { day: "numeric", month: "short" };
+const FULL_DATE = { day: "numeric", month: "short", year: "numeric" };
+
+// Creating a DateTimeFormat is expensive and every result row needs several.
+const formatters = new Map();
+const formatterFor = (locale, timeZone, options) => {
+  const key = `${locale}|${timeZone}|${JSON.stringify(options)}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { timeZone, ...options });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+};
+
 /** Compact date for a result row: time today, weekday this week, else day and month (and year). */
 export const formatDate = (date, now, { locale, timeZone } = {}) => {
   if (!date) return "";
-  const format = (options) => new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(date);
-  const sameIn = (options) => format(options) === new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(now);
+  const format = (options) => formatterFor(locale, timeZone, options).format(date);
+  const sameIn = (options) => format(options) === formatterFor(locale, timeZone, options).format(now);
 
-  if (sameIn({ year: "numeric", month: "numeric", day: "numeric" })) {
-    return format({ hour: "2-digit", minute: "2-digit" });
-  }
-  if (date <= now && now - date < 6 * DAY_MS) return format({ weekday: "short" });
-  if (sameIn({ year: "numeric" })) return format({ day: "numeric", month: "short" });
-  return format({ day: "numeric", month: "short", year: "numeric" });
+  if (sameIn(DAY)) return format(TIME);
+  if (date <= now && now - date < 6 * DAY_MS) return format(WEEKDAY);
+  if (sameIn(YEAR)) return format(DAY_AND_MONTH);
+  return format(FULL_DATE);
 };

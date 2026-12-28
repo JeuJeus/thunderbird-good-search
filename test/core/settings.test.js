@@ -43,3 +43,8 @@ test("setting and clearing a folder's own exclusion", () => {
   s = withExclusion(s, "a", "INBOX", null);
   assert.deepEqual(s.exclusions, []);
 });
+
+test("normalizeSettings drops exclusions with a malformed path instead of throwing", () => {
+  const settings = normalizeSettings({ exclusions: [{ accountId: "a", path: 42, scope: "search" }, { accountId: "b", scope: "text" }] });
+  assert.deepEqual(settings.exclusions, [{ accountId: "b", path: "", scope: "text" }]);
+});

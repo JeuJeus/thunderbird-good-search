@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 const COMBINING_MARKS = /\p{M}/gu;
 const ASCII = /^[\x00-\x7f]*$/;
 const cache = new Map();
@@ -13,6 +14,15 @@ const foldUnit = (unit) => {
     cache.set(unit, folded);
   }
   return folded;
+};
+
+/** Whether the character `c` is part of a word (a letter or digit). ASCII is checked without a regex. */
+export const isWordChar = (c) => {
+  const code = c.charCodeAt(0);
+  if (code < 128) {
+    return (code >= 48 && code <= 57) || (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+  }
+  return WORD_CHAR.test(c);
 };
 
 /**

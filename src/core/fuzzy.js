@@ -5,6 +5,8 @@
 // The *Score variants allocate nothing and return NO_MATCH when there is no
 // match; they are the hot path. The *Match variants also report positions.
 
+import { isWordChar } from "./normalize.js";
+
 export const NO_MATCH = -Infinity;
 
 const SCORE_MATCH = 16;
@@ -14,16 +16,6 @@ const BONUS_START = 10;
 const BONUS_BOUNDARY = 8;
 const BONUS_CONSECUTIVE = 5;
 const FIRST_CHAR_MULTIPLIER = 2;
-
-const WORD_CHAR = /[\p{L}\p{N}]/u;
-
-const isWordChar = (c) => {
-  const code = c.charCodeAt(0);
-  if (code < 128) {
-    return (code >= 48 && code <= 57) || (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
-  }
-  return WORD_CHAR.test(c);
-};
 
 const positionBonus = (text, i) => {
   if (i === 0) return BONUS_START;

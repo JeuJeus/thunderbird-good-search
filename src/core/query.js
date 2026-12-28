@@ -10,6 +10,7 @@
 //   is:unread is:read is:flagged is:starred
 
 import { normalize } from "./normalize.js";
+import { isSubsequence } from "./fuzzy.js";
 
 const FIELD_PREFIXES = {
   from: "author",
@@ -69,18 +70,12 @@ export const parseQuery = (input) =>
       { terms: [], flags: {} },
     );
 
-const isSubsequenceOf = (needle, haystack) => {
-  let i = 0;
-  for (const c of haystack) if (c === needle[i]) i++;
-  return i === needle.length;
-};
-
 /** Every record matching `term` also matches `previous`. */
 const implies = (term, previous) =>
   term.field === previous.field &&
   (previous.exact
     ? term.exact && term.value.includes(previous.value)
-    : isSubsequenceOf(previous.value, term.value));
+    : isSubsequence(previous.value, term.value));
 
 const sameTerm = (a, b) => a.field === b.field && a.value === b.value && a.exact === b.exact;
 

@@ -7,17 +7,17 @@
 // `scope` is "search" (not indexed, never found) or "text" (found by its
 // headers, but its message text is never read).
 
+import { folderPath } from "./record.js";
+
 export const SETTINGS_KEY = "settings";
 
 const SCOPES = new Set(["search", "text"]);
 
-const cleanPath = (path) => (path ?? "").replace(/^\/+|\/+$/g, "");
-
 /** Settings in their canonical form, whatever was stored (or nothing). */
 export const normalizeSettings = (raw) => ({
   exclusions: (Array.isArray(raw?.exclusions) ? raw.exclusions : [])
-    .filter((e) => e && typeof e.accountId === "string" && SCOPES.has(e.scope))
-    .map(({ accountId, path, scope }) => ({ accountId, path: cleanPath(path), scope })),
+    .filter((e) => e && typeof e.accountId === "string" && (e.path == null || typeof e.path === "string") && SCOPES.has(e.scope))
+    .map(({ accountId, path, scope }) => ({ accountId, path: folderPath(path), scope })),
 });
 
 const covers = (exclusion, accountId, path) =>
@@ -29,7 +29,7 @@ const covers = (exclusion, accountId, path) =>
  * "search", "text" or null. "search" wins over "text".
  */
 export const exclusionOf = (settings, accountId, path) => {
-  const target = cleanPath(path);
+  const target = folderPath(path);
   let result = null;
   for (const exclusion of settings.exclusions) {
     if (!covers(exclusion, accountId, target)) continue;
@@ -41,11 +41,11 @@ export const exclusionOf = (settings, accountId, path) => {
 
 /** The exclusion set on exactly this folder (or account, for path ""), not inherited. */
 export const ownExclusionOf = (settings, accountId, path) =>
-  settings.exclusions.find((e) => e.accountId === accountId && e.path === cleanPath(path))?.scope ?? null;
+  settings.exclusions.find((e) => e.accountId === accountId && e.path === folderPath(path))?.scope ?? null;
 
 /** New settings with this folder's own exclusion set to `scope`, or removed for null. */
 export const withExclusion = (settings, accountId, path, scope) => {
-  const target = cleanPath(path);
+  const target = folderPath(path);
   const others = settings.exclusions.filter((e) => !(e.accountId === accountId && e.path === target));
   return { ...settings, exclusions: scope ? [...others, { accountId, path: target, scope }] : others };
 };

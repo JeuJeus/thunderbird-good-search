@@ -10,6 +10,7 @@
 import { createBodyIndex, tokenize } from "../core/body-index.js";
 import { snippet } from "../core/snippet.js";
 import { extractText } from "./body-text.js";
+import { createEmitter } from "./emitter.js";
 
 const MAX_STORED_TEXT = 20_000;
 /** Reading one message may hang (e.g. IMAP); give up on it after this long. */
@@ -58,7 +59,7 @@ export const createBodyService = ({
   log = console.warn,
   info = console.info,
 }) => {
-  const listeners = new Set();
+  const changes = createEmitter();
   const failed = new Set();
   let state = "loading";
   let progress = { done: 0, total: 0 };
@@ -67,7 +68,7 @@ export const createBodyService = ({
   let cleanedFor = null;
 
   const status = () => ({ state, ...progress });
-  const notify = () => listeners.forEach((fn) => fn(status()));
+  const notify = () => changes.emit(status());
 
   const keyOf = (record) => record.headerMessageId;
 
@@ -159,10 +160,7 @@ export const createBodyService = ({
   return {
     index,
     status,
-    subscribe(fn) {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
+    subscribe: changes.subscribe,
 
     /**
      * Load the stored texts; resolves once they are loaded. Then read the missing

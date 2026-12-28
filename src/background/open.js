@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+/** Where a message can be opened: see openMessage(). */
+export const OPEN_MODES = new Set(["folder", "tab", "window"]);
+
+/** The `{id, mode}` of a well-formed `{type: "open"}` message from the popup, or null. */
+export const parseOpenRequest = (message) =>
+  message?.type === "open" && Number.isInteger(message.id) && OPEN_MODES.has(message.mode)
+    ? { id: message.id, mode: message.mode }
+    : null;
+
 const openOnItsOwn = (api, messageId, location, windowId) =>
   api.messageDisplay.open({
     messageId,
@@ -27,12 +36,7 @@ const focusWindow = (api, windowId) =>
  * without it, the current window.
  */
 export const openMessage = async (api, messageId, mode, windowId = null) => {
-  if (mode === "folder") {
-    const revealed = await revealInFolder(api, messageId, windowId).catch(() => false);
-    if (revealed) return focusWindow(api, windowId);
-    await openOnItsOwn(api, messageId, "tab", windowId);
-    return focusWindow(api, windowId);
-  }
-  await openOnItsOwn(api, messageId, mode, windowId);
-  if (mode === "tab") return focusWindow(api, windowId);
+  const revealed = mode === "folder" && (await revealInFolder(api, messageId, windowId).catch(() => false));
+  if (!revealed) await openOnItsOwn(api, messageId, mode === "folder" ? "tab" : mode, windowId);
+  if (mode !== "window") await focusWindow(api, windowId);
 };

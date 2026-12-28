@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The background side of the popup's search port.
-//   popup -> {type: "search", query, seq, limit?}
+//   popup -> {type: "search", query, seq, limit?}  (limit: 1..MAX_LIMIT, default 50)
 //   bg    -> {type: "results", seq, query, total, results, status}
 //   bg    -> {type: "status", status}            (while indexing)
 // A result is {record, highlights, snippet?}: `snippet` ({text, positions}) is
@@ -10,7 +10,17 @@
 
 import { createSearchSession } from "../core/session.js";
 
-const STATUS_THROTTLE_MS = 250;
+export const STATUS_THROTTLE_MS = 250;
+export const DEFAULT_LIMIT = 50;
+export const MAX_LIMIT = 500;
+/** Longer queries are cut: nobody types them, and matching cost grows with their length. */
+export const MAX_QUERY_LENGTH = 1000;
+
+/** The query and result limit of a search request, with malformed or out-of-range values replaced. */
+export const searchRequest = (message) => ({
+  query: typeof message.query === "string" ? message.query.slice(0, MAX_QUERY_LENGTH) : "",
+  limit: Number.isInteger(message.limit) ? Math.min(MAX_LIMIT, Math.max(1, message.limit)) : DEFAULT_LIMIT,
+});
 
 /** Call `fn` at most every `ms`; `cancel()` drops a pending call. */
 const throttle = (fn, ms) => {
@@ -50,11 +60,8 @@ export const createSearchEndpoint = ({ service, bodies = null, ready, statusThro
     port.onMessage.addListener(async (message) => {
       if (message?.type !== "search") return;
       await ready;
-      const query = message.query ?? "";
-      const { total, results } = session.search(service.index.snapshot(), query, {
-        limit: message.limit ?? 50,
-        body: bodies?.index,
-      });
+      const { query, limit } = searchRequest(message);
+      const { total, results } = session.search(service.index.snapshot(), query, { limit, body: bodies?.index });
       const snippets = bodies ? await bodies.snippets(results).catch(() => new Map()) : new Map();
       post({
         type: "results",
@@ -71,5 +78,3 @@ export const createSearchEndpoint = ({ service, bodies = null, ready, statusThro
     });
   },
 });
-
-export { STATUS_THROTTLE_MS };

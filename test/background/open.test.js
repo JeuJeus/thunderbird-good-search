@@ -72,3 +72,11 @@ test("with a window id, 'tab' opens there; 'window' ignores it", async () => {
     ["messageDisplay.open", { messageId: 43, location: "window", active: true }],
   ]);
 });
+
+test("parseOpenRequest accepts only well-formed open messages", async () => {
+  const { parseOpenRequest } = await import("../../src/background/open.js");
+  assert.deepEqual(parseOpenRequest({ type: "open", id: 4, mode: "tab" }), { id: 4, mode: "tab" });
+  for (const bad of [null, {}, { type: "close" }, { type: "open", id: "4", mode: "tab" }, { type: "open", id: 4, mode: "popup" }, { type: "open", id: 1.5, mode: "folder" }]) {
+    assert.equal(parseOpenRequest(bad), null, JSON.stringify(bad));
+  }
+});

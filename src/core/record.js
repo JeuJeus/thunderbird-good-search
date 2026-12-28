@@ -2,6 +2,9 @@
 
 const joinAddresses = (...lists) => lists.flat().filter(Boolean).join(", ");
 
+/** A folder path in canonical form: no leading or trailing slashes ("INBOX/Lists"). */
+export const folderPath = (path) => (path ?? "").replace(/^\/+|\/+$/g, "");
+
 /** Map a Thunderbird MessageHeader onto the plain record the index stores. */
 export const toRecord = (header) => ({
   id: header.id,
@@ -14,5 +17,5 @@ export const toRecord = (header) => ({
   flagged: Boolean(header.flagged),
   folderId: header.folder?.id,
   accountId: header.folder?.accountId,
-  folder: (header.folder?.path ?? "").replace(/^\/+/, ""),
+  folder: folderPath(header.folder?.path),
 });

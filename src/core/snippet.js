@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { normalize } from "./normalize.js";
+import { normalize, isWordChar } from "./normalize.js";
 import { queryWords } from "./body-index.js";
 
-const WORD_CHAR = /[\p{L}\p{N}]/u;
 const CONTEXT_BEFORE = 40;
 
-const startsWord = (text, i) => i === 0 || !WORD_CHAR.test(text[i - 1]);
+const startsWord = (text, i) => i === 0 || !isWordChar(text[i - 1]);
 
 /** Every start of `word` at the beginning of a word of `text` (both normalized). */
 const wordStarts = function* (text, word) {

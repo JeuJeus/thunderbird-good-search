@@ -95,3 +95,21 @@ test("nothing is posted to a port after it disconnects", async () => {
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(port.sent, []);
 });
+
+test("searchRequest replaces malformed values and clamps the limit", async () => {
+  const { searchRequest, DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_LENGTH } = await import("../../src/background/endpoint.js");
+  assert.deepEqual(searchRequest({ query: "inv", limit: 10 }), { query: "inv", limit: 10 });
+  assert.deepEqual(searchRequest({ query: 42, limit: "10" }), { query: "", limit: DEFAULT_LIMIT });
+  assert.equal(searchRequest({ limit: 1e9 }).limit, MAX_LIMIT);
+  assert.equal(searchRequest({ limit: -3 }).limit, 1);
+  assert.equal(searchRequest({ query: "x".repeat(5000) }).query.length, MAX_QUERY_LENGTH);
+});
+
+test("a malformed search is answered instead of crashing the handler", async () => {
+  const service = fakeService([rec(1, "invoice")]);
+  const port = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve() }).connect(port);
+  port.onMessage.fire({ type: "search", query: { evil: true }, seq: 1 });
+  await new Promise((r) => setTimeout(r));
+  assert.equal(port.sent.find((m) => m.type === "results").total, 1);
+});

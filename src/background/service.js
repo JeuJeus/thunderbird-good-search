@@ -10,7 +10,8 @@
 
 import { crawl, pagesOf } from "./indexer.js";
 import { createMessageIndex } from "./message-index.js";
-import { toRecord } from "../core/record.js";
+import { createEmitter } from "./emitter.js";
+import { folderPath, toRecord } from "../core/record.js";
 
 const DONE_FOLDERS = "doneFolders";
 
@@ -39,7 +40,7 @@ export const createIndexService = ({
   log = console.warn,
 }) => {
   const serially = createQueue();
-  const listeners = new Set();
+  const changes = createEmitter();
   let state = "loading";
   let progress = { foldersDone: 0, foldersTotal: 0 };
   let doneFolders = new Set();
@@ -47,7 +48,7 @@ export const createIndexService = ({
   let resyncWanted = false;
 
   const status = () => ({ state, messages: index.size(), ...progress });
-  const notify = () => listeners.forEach((fn) => fn(status()));
+  const notify = () => changes.emit(status());
 
   const upsert = (all) =>
     serially(async () => {
@@ -84,7 +85,7 @@ export const createIndexService = ({
     await crawl({
       api,
       skip: (folderId) => doneFolders.has(folderId),
-      include: (folder) => includes({ accountId: folder.accountId, folder: (folder.path ?? "").replace(/^\/+/, "") }),
+      include: (folder) => includes({ accountId: folder.accountId, folder: folderPath(folder.path) }),
       onPage: async (records) => {
         records.forEach((r) => seen.add(r.id));
         await upsert(records);
@@ -161,10 +162,7 @@ export const createIndexService = ({
   return {
     index,
     status,
-    subscribe(fn) {
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    },
+    subscribe: changes.subscribe,
     /** Register event listeners. Call synchronously at the top level of the background script. */
     register() {
       const { messages, folders } = api;

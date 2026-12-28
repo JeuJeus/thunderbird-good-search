@@ -8,7 +8,7 @@ import { createIndexService } from "./background/service.js";
 import { createBodyService } from "./background/body-service.js";
 import { createSearchEndpoint, STATUS_THROTTLE_MS } from "./background/endpoint.js";
 import { createIdbStore, createSessionMarker } from "./background/store.js";
-import { openMessage } from "./background/open.js";
+import { openMessage, parseOpenRequest } from "./background/open.js";
 import { createOverlay } from "./background/overlay.js";
 import { SETTINGS_KEY, normalizeSettings, isSearched, isTextRead } from "./core/settings.js";
 
@@ -54,14 +54,19 @@ api.commands.onCommand.addListener((command) => {
   if (command === "open-search") overlay.toggle();
 });
 
+// Only this extension's own pages talk to the background; ignore anyone else.
+const isOwn = (sender) => sender?.id === api.runtime.id;
+
 api.runtime.onConnect.addListener((port) => {
-  if (port.name === "search") endpoint.connect(port);
+  if (port.name === "search" && isOwn(port.sender)) endpoint.connect(port);
 });
 
-api.runtime.onMessage.addListener((message) => {
-  if (message?.type === "open") {
+api.runtime.onMessage.addListener((message, sender) => {
+  if (!isOwn(sender)) return undefined;
+  const request = parseOpenRequest(message);
+  if (request) {
     const windowId = overlay.parentWindowId();
-    return overlay.close().then(() => openMessage(api, message.id, message.mode, windowId));
+    return overlay.close().then(() => openMessage(api, request.id, request.mode, windowId));
   }
   if (message?.type === "close") return overlay.close();
   return undefined;

@@ -4,8 +4,10 @@
 // state of its two switches ("searched", "text read").
 
 import { exclusionOf, ownExclusionOf, withExclusion } from "../core/settings.js";
+import { folderPath } from "../core/record.js";
 
-const cleanPath = (path) => (path ?? "").replace(/^\/+/, "");
+/** Identifies a row across renders, e.g. to remember which ones are expanded. */
+export const rowKey = (accountId, path) => `${accountId}\u0000${path}`;
 
 const subFoldersOf = (account) => account.rootFolder?.subFolders ?? account.folders ?? [];
 
@@ -35,7 +37,7 @@ export const rowsOf = (accounts, settings) => {
   };
   const walk = (accountId, folders, depth) => {
     for (const folder of folders) {
-      add(accountId, cleanPath(folder.path), folder.name, depth);
+      add(accountId, folderPath(folder.path), folder.name, depth);
       const children = folder.subFolders ?? [];
       rows.at(-1).hasChildren = children.length > 0;
       walk(accountId, children, depth + 1);
@@ -49,9 +51,6 @@ export const rowsOf = (accounts, settings) => {
   }
   return rows;
 };
-
-/** Identifies a row across renders, e.g. to remember which ones are expanded. */
-export const rowKey = (accountId, path) => `${accountId}\u0000${path}`;
 
 const isInside = (row, parent) =>
   row.accountId === parent.accountId &&
@@ -71,8 +70,9 @@ export const visibleRows = (rows, expanded) => rows.filter((row) => ancestorKeys
 /** How many folders inside `row` have an exclusion of their own: shown while it is collapsed. */
 export const exclusionsInside = (rows, row) => rows.filter((r) => r.own && isInside(r, row)).length;
 
+/** The exclusion scope that turning off each switch sets. */
+const SCOPE_OF_SWITCH = { searched: "search", textRead: "text" };
+
 /** The settings after flipping a row's switch ("searched" or "textRead") to `on`. */
-export const toggled = (settings, row, which, on) => {
-  if (which === "searched") return withExclusion(settings, row.accountId, row.path, on ? null : "search");
-  return withExclusion(settings, row.accountId, row.path, on ? null : "text");
-};
+export const toggled = (settings, row, which, on) =>
+  withExclusion(settings, row.accountId, row.path, on ? null : SCOPE_OF_SWITCH[which]);

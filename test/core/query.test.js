@@ -116,3 +116,7 @@ test("refines: negated terms and flags must be kept unchanged", () => {
   assert.equal(r("is:read", "is:unread"), false);
   assert.equal(r("x", "is:unread"), false);
 });
+
+test("refines handles characters outside the BMP", () => {
+  assert.equal(refines(parseQuery("🎉x"), parseQuery("🎉")), true);
+});
