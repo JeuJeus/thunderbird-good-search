@@ -43,10 +43,23 @@ test("reads the newest messages first", async () => {
 });
 
 test("stored texts are not read again, e.g. after a restart", async () => {
-  const store = fakeStore([], {}, [{ key: "1@example.com", tokens: ["radon"], text: "radon" }]);
+  const store = fakeStore([], {}, [{ key: "1@example.com", tokens: ["radon"], text: "radon", attachments: [] }]);
   const env = await setup({ mail: [header(1, inbox, { body: "changed" }), header(2, inbox, { body: "new" })], store });
   assert.deepEqual(env.api.textRequests, [2]);
   assert.deepEqual(find(env, "radon"), [1]);
+});
+
+test("texts stored without attachments are read once more, after the unread ones", async () => {
+  const store = fakeStore([], {}, [{ key: "3@example.com", tokens: ["radon"], text: "radon" }]);
+  const mail = [
+    header(1, inbox, { body: "old" }),
+    header(3, inbox, { body: "radon", attachments: ["a.pdf"] }),
+    header(2, inbox, { body: "new" }),
+  ];
+  const env = await setup({ mail, store, concurrency: 1 });
+  assert.deepEqual(env.api.textRequests, [2, 1, 3]);
+  assert.deepEqual(env.store.bodies.get("3@example.com").attachments, ["a.pdf"]);
+  assert.deepEqual(find(env, "has:attachment"), [3]);
 });
 
 test("a message whose text cannot be read is skipped for this session", async () => {
@@ -104,7 +117,7 @@ test("stored texts load in batches, reported as loading", async () => {
 test("a message that never answers is given up on, the rest goes on", async () => {
   const env = await setup({
     mail: [header(1, inbox, { body: "radon" }), header(2, inbox, { body: "hangs" })],
-    extract: (id) => (id === 2 ? new Promise(() => {}) : Promise.resolve("radon")),
+    extract: (id) => (id === 2 ? new Promise(() => {}) : Promise.resolve({ text: "radon", attachments: [] })),
     readTimeoutMs: 10,
   });
   assert.deepEqual(find(env, "radon"), [1]);

@@ -5,6 +5,8 @@
 // Message-ID header, which unlike Thunderbird's message ids stays the same
 // across sessions. Query words match tokens by prefix, so typing
 // `rad reg` finds "Radon Regard".
+// It also knows which documents have attachments, for `has:attachment`:
+// texts stored before that was recorded count as unknown until read again.
 
 import { normalize } from "./normalize.js";
 
@@ -35,6 +37,7 @@ export const createBodyIndex = () => {
   const postings = [];
   const keys = [];
   const docs = new Map();
+  const attached = [];
   let removed = 0;
   let version = 0;
   let matchCache = new Map();
@@ -50,6 +53,7 @@ export const createBodyIndex = () => {
     const doc = docs.get(key);
     if (doc === undefined) return false;
     keys[doc] = null;
+    attached[doc] = undefined;
     docs.delete(key);
     removed++;
     return true;
@@ -96,13 +100,22 @@ export const createBodyIndex = () => {
     /** Document number of `key`, or -1. Valid until the index changes. */
     docOf: (key) => docs.get(key) ?? -1,
 
-    /** Add or replace documents: `[key, tokens][]`, tokens as from tokenize(). */
+    /** Whether document number `doc` has attachments: true, false, or undefined if unknown. */
+    hasAttachments: (doc) => attached[doc],
+    /** Whether `key` was stored before attachments were recorded, so it should be read again. */
+    isStale: (key) => docs.has(key) && attached[docs.get(key)] === undefined,
+
+    /**
+     * Add or replace documents: `[key, tokens, attachments?][]`, tokens as from
+     * tokenize(), attachments the file names (missing: unknown).
+     */
     addAll(entries) {
       if (entries.length === 0) return;
-      for (const [key, words] of entries) {
+      for (const [key, words, attachments] of entries) {
         forget(key);
         const doc = keys.length;
         keys.push(key);
+        attached[doc] = attachments ? attachments.length > 0 : undefined;
         docs.set(key, doc);
         for (const word of words) {
           let id = tokenIds.get(word);

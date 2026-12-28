@@ -197,3 +197,16 @@ test("tag: matches tag names; free words do not", () => {
   assert.deepEqual(ids(run(records, "-tag:important")), [2]);
   assert.deepEqual(run(records, "tag:todo").results[0].highlights.tags, [11, 12, 14, 15]);
 });
+
+test("has:attachment matches messages read with attachments; unknown ones match neither way", () => {
+  const records = [mid(1), mid(2), mid(3), mid(4)];
+  const body = createBodyIndex();
+  body.addAll([
+    ["m1", ["a"], ["invoice.pdf"]],
+    ["m2", ["b"], []],
+    ["m3", ["c"]],
+  ]);
+  assert.deepEqual(ids(run(records, "has:attachment", { body })), [1]);
+  assert.deepEqual(ids(run(records, "-has:attachment", { body })), [2]);
+  assert.deepEqual(ids(run(records, "has:attachment")), []);
+});

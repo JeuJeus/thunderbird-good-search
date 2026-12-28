@@ -7,7 +7,11 @@ export const fakeStore = (records = [], meta = {}, bodyList = []) => {
     meta: metaMap,
     bodies,
     async *loadBodyTokens(batchSize = 2) {
-      const all = [...bodies.values()].map(({ key, tokens }) => ({ key, tokens: [...tokens] }));
+      const all = [...bodies.values()].map(({ key, tokens, attachments }) => ({
+        key,
+        tokens: [...tokens],
+        attachments,
+      }));
       for (let i = 0; i < all.length; i += batchSize) yield all.slice(i, i + batchSize);
     },
     putBodies: async (list) => list.forEach((b) => bodies.set(b.key, { ...b, tokens: [...b.tokens] })),

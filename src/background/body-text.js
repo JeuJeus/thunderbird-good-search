@@ -1,23 +1,44 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Reads a message once, with messages.getFull, for both its text and the names
+// of its attachments: one parse per message, however much is taken from it.
 
 const PLAIN = "text/plain";
 const CONVERTIBLE = new Set(["text/html", "text/enriched", "text/richtext"]);
 
 const typeOf = (part) => (part.contentType ?? "").split(";")[0].trim().toLowerCase();
+const header = (part, name) => String(part.headers?.[name]?.[0] ?? "").toLowerCase();
 
 /**
- * The readable text of a message, whitespace collapsed: its plain-text parts,
- * or, if it has none, its HTML parts converted to plain text.
+ * Whether a MIME part is an attached file: marked as one, or named. Named parts
+ * with a Content-ID are embedded in the HTML (logos in signatures, pasted
+ * images) and do not count. "inline" alone says little: Apple Mail sends photos so.
  */
-export const extractText = async (api, messageId) => {
-  const parts = await api.messages.listInlineTextParts(messageId);
-  const plain = parts.filter((part) => typeOf(part) === PLAIN).map((part) => part.content);
-  const texts = plain.length
+export const isAttachment = (part) =>
+  header(part, "content-disposition").startsWith("attachment") || (Boolean(part.name) && !header(part, "content-id"));
+
+/** The inline text parts and the attachments of a MIME tree, attachments not descended into. */
+const walk = (part, found = { texts: [], attachments: [] }) => {
+  if (isAttachment(part)) found.attachments.push(part.name || "");
+  else if (part.parts?.length) part.parts.forEach((child) => walk(child, found));
+  else if (typeof part.body === "string") found.texts.push(part);
+  return found;
+};
+
+/**
+ * The readable text of a message, whitespace collapsed (its plain-text parts,
+ * or, if it has none, its HTML parts converted to plain text), and the file
+ * names of its attachments ("" for an unnamed one).
+ */
+export const readMessage = async (api, messageId) => {
+  const { texts, attachments } = walk(await api.messages.getFull(messageId));
+  const plain = texts.filter((part) => typeOf(part) === PLAIN).map((part) => part.body);
+  const contents = plain.length
     ? plain
     : await Promise.all(
-        parts
+        texts
           .filter((part) => CONVERTIBLE.has(typeOf(part)))
-          .map((part) => api.messengerUtilities.convertToPlainText(part.content)),
+          .map((part) => api.messengerUtilities.convertToPlainText(part.body)),
       );
-  return texts.join("\n").replace(/\s+/g, " ").trim();
+  return { text: contents.join("\n").replace(/\s+/g, " ").trim(), attachments };
 };

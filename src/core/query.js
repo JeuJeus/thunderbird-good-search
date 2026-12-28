@@ -9,6 +9,7 @@
 //   tag:            tag names
 //   -term           exclude matches
 //   is:unread is:read is:flagged is:starred
+//   has:attachment  only known for messages whose text has been read
 //   after: newer:   on or after a date    before: older:  before a date
 //                   dates: 2025, 2025-01, 2025-01-15 (local time); ages: 30d 2w 6m 1y
 
@@ -35,6 +36,8 @@ const FLAG_VALUES = {
   flagged: ["flagged", true],
   starred: ["flagged", true],
 };
+
+const HAS_VALUES = { attachment: "attachment", attachments: "attachment" };
 
 // "after" keeps messages from `at` on, "before" those older than `at`.
 const DATE_PREFIXES = { after: "after", newer: "after", before: "before", older: "before" };
@@ -92,6 +95,10 @@ const parseToken = (token, now) => {
     return { kind: "flag", flag, value: negate ? !value : value };
   }
 
+  if (key === "has" && HAS_VALUES[rest.toLowerCase()]) {
+    return { kind: "has", what: HAS_VALUES[rest.toLowerCase()], value: !negate };
+  }
+
   if (DATE_PREFIXES[key]) {
     const at = parseDateValue(rest, now);
     const op = DATE_PREFIXES[key];
@@ -107,18 +114,20 @@ const parseToken = (token, now) => {
 const addTo = (query, { kind, ...item }) => {
   if (kind === "flag") return { ...query, flags: { ...query.flags, [item.flag]: item.value } };
   if (kind === "date") return { ...query, dates: [...query.dates, item] };
+  if (kind === "has") return { ...query, has: { ...query.has, [item.what]: item.value } };
   return { ...query, terms: [...query.terms, item] };
 };
 
 /**
- * Parse a raw query string into match terms, flag filters and date filters
- * (`{op: "after" | "before", at}`, `at` in ms); `now` anchors ages like 30d.
+ * Parse a raw query string into match terms, flag filters, date filters
+ * (`{op: "after" | "before", at}`, `at` in ms; `now` anchors ages like 30d) and
+ * `has` filters (`{attachment: true | false}`).
  */
 export const parseQuery = (input, now = Date.now()) =>
   (input.match(TOKEN) ?? [])
     .map((token) => parseToken(token, now))
     .filter(Boolean)
-    .reduce(addTo, { terms: [], flags: {}, dates: [] });
+    .reduce(addTo, { terms: [], flags: {}, dates: [], has: {} });
 
 /** Whether a record's date passes every date filter. */
 export const inDateRange = (dates, date) => dates.every(({ op, at }) => (op === "after" ? date >= at : date < at));
@@ -139,6 +148,7 @@ export const refines = (next, previous) => {
   const negative = next.terms.filter((t) => t.negate);
   return (
     Object.entries(previous.flags).every(([flag, value]) => next.flags[flag] === value) &&
+    Object.entries(previous.has).every(([what, value]) => next.has[what] === value) &&
     previous.dates.every((old) =>
       next.dates.some((d) => d.op === old.op && (old.op === "after" ? d.at >= old.at : d.at <= old.at)),
     ) &&

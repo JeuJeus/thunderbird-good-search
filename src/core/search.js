@@ -85,8 +85,11 @@ const bodySetOf = (body, term) => {
  * With a body index, a free word matches if it is in the headers or in the text;
  * a body: term only in the text.
  */
-const compileQuery = ({ terms, flags, dates = [] }, body) => {
+const compileQuery = ({ terms, flags, dates = [], has = {} }, body) => {
   const flagEntries = Object.entries(flags);
+  // has:attachment is known from reading the text, so not without a body index.
+  const wantsAttachments = has.attachment;
+  if (wantsAttachments !== undefined && !body) return () => NO_MATCH;
   const positive = terms.filter((term) => !term.negate);
   const negative = terms.filter((term) => term.negate && (!isBodyTerm(term) || body));
   const bodySets = positive.map((term) => bodySetOf(body, term));
@@ -95,7 +98,7 @@ const compileQuery = ({ terms, flags, dates = [] }, body) => {
   const bodyScores = positive.map((term) => term.value.length * BODY_SCORE_PER_CHAR);
   const mightMatch = (term, all) => (term.exact ? all.includes(term.value) : isSubsequence(term.value, all));
   const inText = (set, doc) => set !== null && doc >= 0 && set[doc] === 1;
-  const usesText = bodySets.some(Boolean) || negativeSets.some(Boolean);
+  const usesText = bodySets.some(Boolean) || negativeSets.some(Boolean) || wantsAttachments !== undefined;
 
   return (entry) => {
     const { record, text } = entry;
@@ -107,6 +110,7 @@ const compileQuery = ({ terms, flags, dates = [] }, body) => {
       if (!bodySets[i] && !mightMatch(positive[i], text.all)) return NO_MATCH;
     }
     const doc = usesText ? body.docOf(record.headerMessageId) : -1;
+    if (wantsAttachments !== undefined && (doc < 0 || body.hasAttachments(doc) !== wantsAttachments)) return NO_MATCH;
     for (let i = 0; i < negative.length; i++) {
       if (
         negativeSets[i] ? inText(negativeSets[i], doc) : !isBodyTerm(negative[i]) && isExcludedBy(negative[i], text)

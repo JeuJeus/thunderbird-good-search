@@ -20,6 +20,7 @@ Press **Alt+Shift+Space** or click the toolbar button.
 | `tag:`                              | tag name                                                         |
 | `-word` `-from:noreply`             | exclude                                                          |
 | `is:unread` `is:read` `is:flagged`  | message state (`is:starred` = `is:flagged`)                      |
+| `has:attachment`                    | has a file attached (known once its text is read)                |
 | `after:2025-01` `before:2025-03-15` | date, local time: from that year, month or day on, or before it  |
 | `newer:30d` `older:6m`              | age in days, weeks, months or years (`d` `w` `m` `y`)            |
 

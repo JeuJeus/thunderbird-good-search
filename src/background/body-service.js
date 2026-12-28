@@ -5,11 +5,12 @@
 // but the body index lacks (newest first, a few at a time, so Thunderbird stays
 // responsive), and drops texts whose message is gone. Texts are keyed by the
 // Message-ID header, so they survive Thunderbird restarts: only new mail has
-// to be read again.
+// to be read again. Texts stored before attachments were recorded are read
+// once more, after all unread messages.
 
 import { createBodyIndex, tokenize } from "../core/body-index.js";
 import { snippet } from "../core/snippet.js";
-import { extractText } from "./body-text.js";
+import { readMessage } from "./body-text.js";
 import { createEmitter } from "./emitter.js";
 
 const MAX_STORED_TEXT = 20_000;
@@ -51,7 +52,7 @@ export const createBodyService = ({
   headers,
   index = createBodyIndex(),
   readsText = () => true,
-  extract = (id) => extractText(api, id),
+  extract = (id) => readMessage(api, id),
   concurrency = 4,
   batchSize = 20,
   pauseMs = 25,
@@ -72,27 +73,31 @@ export const createBodyService = ({
 
   const keyOf = (record) => record.headerMessageId;
 
-  /** Messages whose text is missing, newest first, one per Message-ID. */
+  /** Messages whose text is missing, then those stored without attachments; each newest first, one per Message-ID. */
   const missing = () => {
     const seen = new Set();
     const keys = new Set();
-    const todo = [];
+    const unread = [];
+    const stale = [];
     for (const { record } of headers.index.snapshot().entries) {
       const key = keyOf(record);
       if (!key || !readsText(record)) continue;
       keys.add(key);
-      if (index.has(key) || failed.has(record.id) || seen.has(key)) continue;
+      if (failed.has(record.id) || seen.has(key)) continue;
+      const list = !index.has(key) ? unread : index.isStale(key) ? stale : null;
+      if (!list) continue;
       seen.add(key);
-      todo.push(record);
+      list.push(record);
     }
-    todo.sort((a, b) => b.date - a.date);
-    return { todo, keys };
+    const newestFirst = (a, b) => b.date - a.date;
+    return { todo: [...unread.sort(newestFirst), ...stale.sort(newestFirst)], keys };
   };
 
   const read = async (record) => {
     try {
-      const text = (await withTimeout(extract(record.id), readTimeoutMs)).slice(0, MAX_STORED_TEXT);
-      return { key: keyOf(record), tokens: tokenize(text), text };
+      const { text: full, attachments } = await withTimeout(extract(record.id), readTimeoutMs);
+      const text = full.slice(0, MAX_STORED_TEXT);
+      return { key: keyOf(record), tokens: tokenize(text), text, attachments };
     } catch (error) {
       failed.add(record.id);
       log(`[good-search] could not read the text of message ${record.id}:`, error);
@@ -122,10 +127,10 @@ export const createBodyService = ({
     const started = Date.now();
     for (let i = 0; i < todo.length; i += batchSize) {
       const bodies = (await mapLimit(todo.slice(i, i + batchSize), concurrency, read)).filter(Boolean);
-      const fresh = bodies.filter((body) => !index.has(body.key));
+      const fresh = bodies.filter((body) => !index.has(body.key) || index.isStale(body.key));
       if (fresh.length) {
         await store.putBodies(fresh);
-        index.addAll(fresh.map(({ key, tokens }) => [key, tokens]));
+        index.addAll(fresh.map(({ key, tokens, attachments }) => [key, tokens, attachments]));
       }
       progress = { ...progress, done: Math.min(progress.total, progress.done + Math.min(batchSize, todo.length - i)) };
       notify();
@@ -173,7 +178,7 @@ export const createBodyService = ({
       notify();
       try {
         for await (const batch of store.loadBodyTokens()) {
-          index.addAll(batch.map(({ key, tokens }) => [key, tokens]));
+          index.addAll(batch.map(({ key, tokens, attachments }) => [key, tokens, attachments]));
           progress = { done: index.size(), total: 0 };
           notify();
           await sleep(0);

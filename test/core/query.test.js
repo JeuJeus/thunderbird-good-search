@@ -5,11 +5,11 @@ import { parseQuery } from "../../src/core/query.js";
 const term = (value, extra = {}) => ({ field: "any", value, raw: value, exact: false, negate: false, ...extra });
 
 test("splits plain words into fuzzy terms over all fields", () => {
-  assert.deepEqual(parseQuery("foo  bar"), { terms: [term("foo"), term("bar")], flags: {}, dates: [] });
+  assert.deepEqual(parseQuery("foo  bar"), { terms: [term("foo"), term("bar")], flags: {}, dates: [], has: {} });
 });
 
 test("an empty or blank query has no terms", () => {
-  assert.deepEqual(parseQuery("   "), { terms: [], flags: {}, dates: [] });
+  assert.deepEqual(parseQuery("   "), { terms: [], flags: {}, dates: [], has: {} });
 });
 
 test("normalizes values", () => {
@@ -76,7 +76,7 @@ test("is: flags", () => {
 });
 
 test("unknown is: values are matched literally", () => {
-  assert.deepEqual(parseQuery("is:weird"), { terms: [term("is:weird")], flags: {}, dates: [] });
+  assert.deepEqual(parseQuery("is:weird"), { terms: [term("is:weird")], flags: {}, dates: [], has: {} });
 });
 
 import { refines } from "../../src/core/query.js";
@@ -146,7 +146,7 @@ test("a negated date filter flips its direction", () => {
 
 test("incomplete or invalid date filters are ignored, not searched for", () => {
   for (const q of ["after:", "after:20", "after:2025-", "after:2025-13", "before:2025-02-30", "older:30", "older:d"]) {
-    assert.deepEqual(parseQuery(q, NOW), { terms: [], flags: {}, dates: [] }, q);
+    assert.deepEqual(parseQuery(q, NOW), { terms: [], flags: {}, dates: [], has: {} }, q);
   }
 });
 
@@ -160,4 +160,16 @@ test("refines: a stricter date bound narrows, a looser one does not", () => {
 
 test("tag: searches the tag names", () => {
   assert.deepEqual(parseQuery("tag:work").terms, [term("work", { field: "tags" })]);
+});
+
+test("has:attachment and its negation", () => {
+  assert.deepEqual(parseQuery("has:attachment").has, { attachment: true });
+  assert.deepEqual(parseQuery("-has:Attachments").has, { attachment: false });
+  assert.deepEqual(parseQuery("has:att").has, {});
+});
+
+test("refines: has: filters must be kept unchanged", () => {
+  assert.equal(r("has:attachment xy", "has:attachment x"), true);
+  assert.equal(r("xy", "has:attachment x"), false);
+  assert.equal(r("-has:attachment x", "has:attachment x"), false);
 });

@@ -48,7 +48,8 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
     return { id: newId, messages: next };
   };
 
-  // Text parts come from a message's `parts` ([{contentType, content}]) or its `body` (text/plain).
+  // getFull returns a message's `mime` tree, or builds one from its text `parts`
+  // ([{contentType, content}]) or `body` (text/plain), and its `attachments` (file names).
   const byId = () =>
     new Map(
       Object.values(messages)
@@ -56,11 +57,24 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
         .map((m) => [m.id, m]),
     );
   const textRequests = [];
-  const listInlineTextParts = async (id) => {
+  const getFull = async (id) => {
     textRequests.push(id);
     const message = byId().get(id);
     if (!message || message.unreadable) throw new Error(`cannot read message ${id}`);
-    return message.parts ?? (message.body === undefined ? [] : [{ contentType: "text/plain", content: message.body }]);
+    if (message.mime) return message.mime;
+    const texts =
+      message.parts ?? (message.body === undefined ? [] : [{ contentType: "text/plain", content: message.body }]);
+    return {
+      contentType: "multipart/mixed",
+      parts: [
+        ...texts.map(({ contentType, content }) => ({ contentType, body: content })),
+        ...(message.attachments ?? []).map((name) => ({
+          contentType: "application/octet-stream",
+          name,
+          headers: { "content-disposition": ["attachment"] },
+        })),
+      ],
+    };
   };
 
   const listed = [];
@@ -85,7 +99,7 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
         return paginate(messages[folderId]);
       },
       continueList,
-      listInlineTextParts,
+      getFull,
       onNewMailReceived: event(),
       onCopied: event(),
       onMoved: event(),

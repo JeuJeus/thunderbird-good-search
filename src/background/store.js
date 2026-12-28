@@ -4,8 +4,9 @@
 // whether the stored index belongs to the running Thunderbird session.
 //
 // Message text is kept apart, keyed by the Message-ID header, so it outlives
-// the session: `bodyTokens` holds each message's words (loaded at start-up to
-// build the body index), `bodyTexts` its text (read only for snippets).
+// the session: `bodyTokens` holds each message's words and attachment names
+// (loaded at start-up to build the body index), `bodyTexts` its text (read
+// only for snippets). Rows stored before attachments were recorded lack them.
 
 const DB_NAME = "good-search";
 const DB_VERSION = 2;
@@ -61,23 +62,27 @@ export const createIdbStore = (indexedDB = globalThis.indexedDB) => {
     getMeta: (key) => transaction([META], "readonly", (meta) => meta.get(key)),
     setMeta: (key, value) => transaction([META], "readwrite", (meta) => meta.put(value, key)),
 
-    /** The words of every stored message text, in batches of `[{key, tokens: string[]}]`. */
+    /** The words of every stored message text, in batches of `[{key, tokens: string[], attachments?: string[]}]`. */
     async *loadBodyTokens(batchSize = 2000) {
       let after;
       for (;;) {
         const range = after === undefined ? null : IDBKeyRange.lowerBound(after, true);
         const rows = await transaction([BODY_TOKENS], "readonly", (tokens) => tokens.getAll(range, batchSize));
         if (rows.length === 0) return;
-        yield rows.map(({ key, tokens }) => ({ key, tokens: tokens ? tokens.split(" ") : [] }));
+        yield rows.map(({ key, tokens, attachments }) => ({
+          key,
+          tokens: tokens ? tokens.split(" ") : [],
+          attachments,
+        }));
         if (rows.length < batchSize) return;
         after = rows.at(-1).key;
       }
     },
-    /** Store `[{key, tokens: string[], text}]`. */
+    /** Store `[{key, tokens: string[], text, attachments: string[]}]`. */
     putBodies: (list) =>
       transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", (tokens, texts) =>
-        list.forEach(({ key, tokens: words, text }) => {
-          tokens.put({ key, tokens: words.join(" ") });
+        list.forEach(({ key, tokens: words, text, attachments }) => {
+          tokens.put({ key, tokens: words.join(" "), attachments });
           texts.put({ key, text });
         }),
       ),
