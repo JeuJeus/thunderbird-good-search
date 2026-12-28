@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readMessage, isAttachment } from "../../src/background/body-text.js";
+import { readMessage, isAttachment, MAX_PART_LENGTH } from "../../src/background/body-text.js";
 import { fakeApi, folder, header } from "../fakes/thunderbird.js";
 
 const inbox = folder("INBOX");
@@ -59,4 +59,9 @@ test("isAttachment: marked or named files, but not parts embedded by Content-ID"
   assert.equal(isAttachment({ name: "logo.png", headers: { "content-id": ["<x>"] } }), false);
   assert.equal(isAttachment({ name: "photo.jpg", headers: { "content-disposition": ["inline"] } }), true);
   assert.equal(isAttachment({ contentType: "text/plain", body: "hi" }), false);
+});
+
+test("cuts huge text parts before working on them", async () => {
+  const text = await textOf([{ contentType: "text/plain", content: "word ".repeat(MAX_PART_LENGTH) }]);
+  assert.ok(text.length <= MAX_PART_LENGTH);
 });

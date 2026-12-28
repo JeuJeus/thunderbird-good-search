@@ -6,6 +6,13 @@
 const PLAIN = "text/plain";
 const CONVERTIBLE = new Set(["text/html", "text/enriched", "text/richtext"]);
 
+/**
+ * Each text part is cut to this many characters before it is converted and
+ * cleaned up: only the first 20,000 characters of the text are kept anyway
+ * (body-service.js), and HTML takes many more characters than the text it shows.
+ */
+export const MAX_PART_LENGTH = 200_000;
+
 const typeOf = (part) => (part.contentType ?? "").split(";")[0].trim().toLowerCase();
 const header = (part, name) => String(part.headers?.[name]?.[0] ?? "").toLowerCase();
 
@@ -32,13 +39,14 @@ const walk = (part, found = { texts: [], attachments: [] }) => {
  */
 export const readMessage = async (api, messageId) => {
   const { texts, attachments } = walk(await api.messages.getFull(messageId));
-  const plain = texts.filter((part) => typeOf(part) === PLAIN).map((part) => part.body);
+  const bodyOf = (part) => part.body.slice(0, MAX_PART_LENGTH);
+  const plain = texts.filter((part) => typeOf(part) === PLAIN).map(bodyOf);
   const contents = plain.length
     ? plain
     : await Promise.all(
         texts
           .filter((part) => CONVERTIBLE.has(typeOf(part)))
-          .map((part) => api.messengerUtilities.convertToPlainText(part.body)),
+          .map((part) => api.messengerUtilities.convertToPlainText(bodyOf(part))),
       );
   return { text: contents.join("\n").replace(/\s+/g, " ").trim(), attachments };
 };

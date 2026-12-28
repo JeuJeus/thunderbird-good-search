@@ -2,6 +2,14 @@
 
 const joinAddresses = (...lists) => lists.flat().filter(Boolean).join(", ");
 
+/**
+ * Header fields are cut at these lengths. Matching costs time per character on
+ * every keystroke, so one message with a huge To list would slow every search.
+ */
+export const MAX_FIELD_LENGTH = { subject: 1000, author: 1000, recipients: 10_000 };
+
+const capped = (text, max) => (text.length > max ? text.slice(0, max) : text);
+
 /** A folder path in canonical form: no leading or trailing slashes ("INBOX/Lists"). */
 export const folderPath = (path) => (path ?? "").replace(/^\/+|\/+$/g, "");
 
@@ -24,9 +32,12 @@ export const tagTextOf = ({ tagNames }) => (tagNames ?? []).join(TAG_SEPARATOR);
 export const toRecord = (header) => ({
   id: header.id,
   headerMessageId: header.headerMessageId ?? "",
-  subject: header.subject ?? "",
-  author: header.author ?? "",
-  recipients: joinAddresses(header.recipients ?? [], header.ccList ?? [], header.bccList ?? []),
+  subject: capped(header.subject ?? "", MAX_FIELD_LENGTH.subject),
+  author: capped(header.author ?? "", MAX_FIELD_LENGTH.author),
+  recipients: capped(
+    joinAddresses(header.recipients ?? [], header.ccList ?? [], header.bccList ?? []),
+    MAX_FIELD_LENGTH.recipients,
+  ),
   date: header.date ? new Date(header.date).getTime() : 0,
   read: Boolean(header.read),
   flagged: Boolean(header.flagged),

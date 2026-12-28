@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toRecord, placeOf } from "../../src/core/record.js";
+import { toRecord, placeOf, MAX_FIELD_LENGTH } from "../../src/core/record.js";
 
 const header = {
   id: 42,
@@ -47,4 +47,10 @@ test("placeOf puts the account name before the folder path", () => {
   assert.equal(placeOf({ account: "Work", folder: "INBOX/Lists" }), "Work/INBOX/Lists");
   assert.equal(placeOf({ account: "", folder: "INBOX" }), "INBOX");
   assert.equal(placeOf({ folder: "INBOX" }), "INBOX");
+});
+
+test("cuts overlong header fields, so one message cannot slow every search", () => {
+  const record = toRecord({ ...header, subject: "x".repeat(50_000), recipients: Array(5000).fill("a@example.com") });
+  assert.equal(record.subject.length, MAX_FIELD_LENGTH.subject);
+  assert.equal(record.recipients.length, MAX_FIELD_LENGTH.recipients);
 });
