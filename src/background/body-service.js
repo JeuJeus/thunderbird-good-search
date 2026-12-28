@@ -49,7 +49,9 @@ export const createBodyService = ({
   let progress = { done: 0, total: 0 };
   let running = null;
   let again = false;
-  let cleanedFor = null;
+  // Whether texts may be orphaned that only a full look at the header index finds
+  // (stored ones whose message was deleted while Thunderbird was closed).
+  let fullCleanUp = true;
 
   // Message-ID -> {text, norm}, least recently used first.
   const snippetTexts = new Map();
@@ -87,24 +89,70 @@ export const createBodyService = ({
 
   const keyOf = (record) => record.headerMessageId;
 
+  // What the header index holds, kept up to date from its changes instead of
+  // scanning it on every change: the records whose text may be read
+  // (`wanted`), by id and by Message-ID, and the Message-IDs that may still need
+  // reading (`pending`; checked again when read, so it may hold too many).
+  const wanted = new Map();
+  const idsByKey = new Map();
+  const pending = new Set();
+  // Message-IDs that lost their last wanted record: their texts may be gone.
+  const orphans = new Set();
+
+  const isWanted = (record) => Boolean(keyOf(record)) && !record.headersOnly && readsText(record);
+  const needsRead = (key) => !index.has(key) || index.isStale(key);
+
+  const unwant = (id) => {
+    const record = wanted.get(id);
+    if (!record) return;
+    wanted.delete(id);
+    const key = keyOf(record);
+    const ids = idsByKey.get(key);
+    ids.delete(id);
+    if (ids.size === 0) {
+      idsByKey.delete(key);
+      orphans.add(key);
+    }
+  };
+
+  const track = (record) => {
+    unwant(record.id);
+    if (!isWanted(record)) return;
+    const key = keyOf(record);
+    wanted.set(record.id, record);
+    if (!idsByKey.has(key)) idsByKey.set(key, new Set());
+    idsByKey.get(key).add(record.id);
+    orphans.delete(key);
+    if (needsRead(key)) pending.add(key);
+  };
+
+  const followHeaders = ({ upserted, removed }) => {
+    upserted.forEach(track);
+    removed.forEach(unwant);
+  };
+
+  /** Track every record of the header index from scratch: at start, and when `readsText` changes. */
+  const trackAll = () => {
+    for (const id of [...wanted.keys()]) unwant(id);
+    orphans.clear();
+    for (const { record } of headers.index.snapshot().entries) track(record);
+  };
+
   /** Messages whose text is missing, then those stored without attachments; each newest first, one per Message-ID. */
   const missing = () => {
-    const seen = new Set();
-    const keys = new Set();
     const unread = [];
     const stale = [];
-    for (const { record } of headers.index.snapshot().entries) {
-      const key = keyOf(record);
-      if (!key || !readsText(record) || record.headersOnly) continue;
-      keys.add(key);
-      if (failed.has(record.id) || seen.has(key)) continue;
-      const list = !index.has(key) ? unread : index.isStale(key) ? stale : null;
-      if (!list) continue;
-      seen.add(key);
-      list.push(record);
+    for (const key of pending) {
+      pending.delete(key);
+      const ids = idsByKey.get(key);
+      if (!ids || !needsRead(key)) continue;
+      // Any of its messages will do, but not one that could not be read this session.
+      const id = [...ids].find((candidate) => !failed.has(candidate));
+      if (id === undefined) continue;
+      (index.has(key) ? stale : unread).push(wanted.get(id));
     }
     const newestFirst = (a, b) => b.date - a.date;
-    return { todo: [...unread.sort(newestFirst), ...stale.sort(newestFirst)], keys };
+    return [...unread.sort(newestFirst), ...stale.sort(newestFirst)];
   };
 
   const read = async (record) => {
@@ -114,23 +162,30 @@ export const createBodyService = ({
       return { key: keyOf(record), tokens: tokenize(text), text, attachments };
     } catch (error) {
       failed.add(record.id);
+      // Another message with the same Message-ID may still be readable.
+      pending.add(keyOf(record));
       log(`[good-search] could not read the text of message ${record.id}:`, error);
       return null;
     }
   };
 
-  /** Once the header index is complete, forget the texts of messages that are gone. */
-  const cleanUp = async (keys) => {
-    const version = headers.index.snapshot().version;
-    if (headers.status().state !== "ready" || cleanedFor === version) return;
-    cleanedFor = version;
-    const gone = index.keys().filter((key) => !keys.has(key));
+  /**
+   * Once the header index is complete, forget the texts of messages that are
+   * gone: those that lost their last record since, or after a start or a
+   * change of `readsText`, every one the header index does not have.
+   */
+  const cleanUp = async () => {
+    if (headers.status().state !== "ready") return;
+    const candidates = fullCleanUp ? index.keys() : [...orphans];
+    fullCleanUp = false;
+    orphans.clear();
+    const gone = candidates.filter((key) => !idsByKey.has(key) && index.has(key));
     if (gone.length) await dropTexts(gone);
   };
 
   const drain = async () => {
-    const { todo, keys } = missing();
-    progress = { done: keys.size - todo.length, total: keys.size };
+    const todo = missing();
+    progress = { done: idsByKey.size - todo.length, total: idsByKey.size };
     if (todo.length) {
       state = "indexing";
       notify();
@@ -154,7 +209,7 @@ export const createBodyService = ({
         `[good-search] read ${todo.length} texts in ${Math.round((Date.now() - started) / 1000)} s; ${failed.size} unreadable this session`,
       );
     }
-    await cleanUp(keys);
+    await cleanUp();
   };
 
   /** Read what is missing; if called while reading, look again afterwards. */
@@ -168,7 +223,7 @@ export const createBodyService = ({
       do {
         again = false;
         await drain().catch((error) => log("[good-search] text indexing failed:", error));
-      } while (again);
+      } while (again || pending.size > 0);
     })().finally(() => {
       running = null;
       state = "ready";
@@ -200,6 +255,8 @@ export const createBodyService = ({
         log("[good-search] could not load message texts:", error);
       }
       state = "ready";
+      trackAll();
+      headers.index.subscribe(followHeaders);
       headers.subscribe(() => kick());
       kick();
     },
@@ -214,7 +271,8 @@ export const createBodyService = ({
       }
       const drop = [...denied].filter((key) => !allowed.has(key) && index.has(key));
       if (drop.length) await dropTexts(drop);
-      cleanedFor = null;
+      trackAll();
+      fullCleanUp = true;
       kick();
     },
 

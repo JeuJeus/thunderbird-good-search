@@ -194,3 +194,54 @@ test("the text of encrypted messages is never stored: neither its words nor the 
   assert.deepEqual(find(env, "plan"), [2]);
   assert.deepEqual(env.bodies.status(), { state: "ready", done: 2, total: 2 });
 });
+
+test("header changes are followed without scanning the header index", async () => {
+  const mail = [header(1, inbox, { body: "alpha" }), header(2, inbox, { body: "beta" })];
+  const env = await setup({ mail });
+  let scans = 0;
+  const snapshot = env.headers.index.snapshot;
+  env.headers.index.snapshot = () => {
+    scans++;
+    return snapshot();
+  };
+  await env.api.messages.onUpdated.fire(header(1, inbox, { body: "alpha", read: false }), { read: false });
+  mail.push(header(3, inbox, { body: "gamma" }));
+  await env.api.messages.onNewMailReceived.fire(inbox, env.api.paginate([mail[2]]));
+  await env.bodies.idle();
+  env.headers.index.snapshot = snapshot;
+  assert.equal(scans, 0);
+  assert.deepEqual(find(env, "gamma"), [3]);
+  assert.deepEqual(env.bodies.status(), { state: "ready", done: 3, total: 3 });
+});
+
+test("the text of a deleted message is dropped; a moved one keeps its text and is not read again", async () => {
+  const work = folder("Work");
+  const mail = [header(1, inbox, { body: "alpha" }), header(2, inbox, { body: "beta" })];
+  const env = await setup({ mail });
+  const reads = env.api.textRequests.length;
+  await env.api.messages.onMoved.fire(
+    env.api.paginate([header(1, inbox)]),
+    env.api.paginate([header(11, work, { headerMessageId: "1@example.com", body: "alpha" })]),
+  );
+  await env.api.messages.onDeleted.fire(env.api.paginate([header(2, inbox)]));
+  await env.bodies.idle();
+  assert.equal(env.api.textRequests.length, reads);
+  assert.deepEqual([...env.store.bodies.keys()], ["1@example.com"]);
+  assert.deepEqual(find(env, "alpha"), [11]);
+});
+
+test("a message moved without a new id stays indexed", async () => {
+  const env = await setup({ mail: [header(1, inbox, { body: "alpha" })] });
+  await env.api.messages.onMoved.fire(env.api.paginate([header(1, inbox)]), env.api.paginate([header(1, inbox)]));
+  assert.deepEqual(find(env, "alpha"), [1]);
+});
+
+test("if one copy of a Message-ID cannot be read, another copy is", async () => {
+  const env = await setup({
+    mail: [
+      header(1, inbox, { headerMessageId: "same@x", unreadable: true }),
+      header(2, inbox, { headerMessageId: "same@x", body: "readable copy" }),
+    ],
+  });
+  assert.equal(env.store.bodies.get("same@x").text, "readable copy");
+});

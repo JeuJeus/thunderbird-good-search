@@ -56,13 +56,21 @@ test("snapshots are stable while the index changes", () => {
   assert.equal(before.entries.length, 1);
 });
 
-test("updates single fields of a record", () => {
+test("reports each change to subscribers: upserted records and the ids actually removed", () => {
   const index = createMessageIndex();
-  index.upsert([rec(1)]);
-  index.patch(1, { read: false });
-  index.patch(99, { read: false });
-  assert.equal(index.get(1).read, false);
-  assert.equal(index.size(), 1);
+  const seen = [];
+  index.subscribe((change) => seen.push(change));
+  index.upsert([rec(1), rec(2)]);
+  index.remove([2, 99]);
+  index.remove([99]);
+  index.upsert([]);
+  assert.deepEqual(
+    seen.map(({ upserted, removed }) => [upserted.map((r) => r.id), removed]),
+    [
+      [[1, 2], []],
+      [[], [2]],
+    ],
+  );
 });
 
 test("lists the ids of records not seen", () => {

@@ -155,9 +155,14 @@ export const createIndexService = ({
   const handlers = {
     newMail: (_folder, messageList) => forEachPage(messageList, (page) => upsert(page.map(toRecord))),
     copied: (_original, copied) => forEachPage(copied, (page) => upsert(page.map(toRecord))),
+    // The moved copies first: a Message-ID never has no record in between, so its text is kept.
     moved: async (original, moved) => {
-      await forEachPage(original, (page) => remove(idsOf(page)));
-      await forEachPage(moved, (page) => upsert(page.map(toRecord)));
+      const kept = new Set();
+      await forEachPage(moved, (page) => {
+        idsOf(page).forEach((id) => kept.add(id));
+        return upsert(page.map(toRecord));
+      });
+      await forEachPage(original, (page) => remove(idsOf(page).filter((id) => !kept.has(id))));
     },
     deleted: (messageList) => forEachPage(messageList, (page) => remove(idsOf(page))),
     updated: (message) => upsert([toRecord(message)]),
