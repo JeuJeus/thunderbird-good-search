@@ -193,6 +193,11 @@ export const createIndexService = ({
       if (rejected.length) await remove(rejected);
       resync();
     },
+    /** Drop messages that turned out to be gone (see open.js messageExists). */
+    async forget(ids) {
+      await ready;
+      await remove(ids);
+    },
     /** Apply a change of `label` to every indexed message. */
     async relabel() {
       await ready;

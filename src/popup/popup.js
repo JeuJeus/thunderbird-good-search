@@ -97,7 +97,8 @@ const textProgress = (text) => {
   return "";
 };
 
-const statusText = ({ status, total, results }) => {
+const statusText = ({ status, total, results, notice }) => {
+  if (notice) return notice;
   if (!status) return "";
   const count = `${status.messages.toLocaleString()} messages${textProgress(status.text)}`;
   const found = input.value.trim() ? `${total.toLocaleString()} found · ` : "";
@@ -181,11 +182,30 @@ const select = (index) => {
   renderSelection();
 };
 
+const NOTICE_MS = 5000;
+let noticeTimer = null;
+
+/** Show `text` in the status line for a while, in place of the status. */
+const notify = (text) => {
+  state.notice = text;
+  statusLine.textContent = statusText(state);
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    state.notice = null;
+    statusLine.textContent = statusText(state);
+  }, NOTICE_MS);
+};
+
 const open = async (index, mode) => {
   const hit = state.results[index];
   if (!hit) return;
-  // The background closes this window, then opens the message in the window below.
-  await api.runtime.sendMessage({ type: "open", id: hit.record.id, mode });
+  // The background closes this window, then opens the message in the window below,
+  // unless the message is gone: then it drops it from the index and this window stays.
+  const reply = await api.runtime.sendMessage({ type: "open", id: hit.record.id, mode });
+  if (reply?.gone) {
+    notify("That message no longer exists in Thunderbird; it was removed from the index.");
+    runSearch();
+  }
 };
 
 const close = () => api.runtime.sendMessage({ type: "close" }).catch(() => window.close());

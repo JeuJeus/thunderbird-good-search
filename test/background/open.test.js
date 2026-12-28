@@ -92,3 +92,29 @@ test("parseOpenRequest accepts only well-formed open messages", async () => {
     assert.equal(parseOpenRequest(bad), null, JSON.stringify(bad));
   }
 });
+
+test("messageExists asks Thunderbird for the message; an error or nothing means gone", async () => {
+  const { messageExists } = await import("../../src/background/open.js");
+  const api = (get) => ({ messages: { get } });
+  assert.equal(
+    await messageExists(
+      api(async () => ({ id: 1 })),
+      1,
+    ),
+    true,
+  );
+  assert.equal(
+    await messageExists(
+      api(async () => null),
+      1,
+    ),
+    false,
+  );
+  assert.equal(
+    await messageExists(
+      api(async () => Promise.reject(new Error("Message not found: 1"))),
+      1,
+    ),
+    false,
+  );
+});

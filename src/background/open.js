@@ -9,6 +9,18 @@ export const parseOpenRequest = (message) =>
     ? { id: message.id, mode: message.mode }
     : null;
 
+/**
+ * Whether Thunderbird still knows the message. A message deleted while its folder
+ * was being indexed can linger in the index (a "ghost"); opening it would fail.
+ */
+export const messageExists = async (api, messageId) => {
+  try {
+    return Boolean(await api.messages.get(messageId));
+  } catch {
+    return false;
+  }
+};
+
 const openOnItsOwn = (api, messageId, location, windowId) =>
   api.messageDisplay.open({
     messageId,

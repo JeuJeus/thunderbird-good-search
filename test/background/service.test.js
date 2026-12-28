@@ -150,3 +150,12 @@ test("label adds to every record, and relabel applies a change to all of them", 
   );
   assert.equal(store.data.get(1).account, "Office");
 });
+
+test("forget drops messages from the index and the store", async () => {
+  const { service, store } = setup();
+  await service.start();
+  await service.idle();
+  await service.forget([2]);
+  assert.deepEqual(indexedIds(service), [1, 3]);
+  assert.equal(store.data.has(2), false);
+});

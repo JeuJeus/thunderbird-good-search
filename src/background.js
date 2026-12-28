@@ -8,7 +8,7 @@ import { createIndexService } from "./background/service.js";
 import { createBodyService } from "./background/body-service.js";
 import { createSearchEndpoint, STATUS_THROTTLE_MS } from "./background/endpoint.js";
 import { createIdbStore, createSessionMarker } from "./background/store.js";
-import { openMessage, parseOpenRequest } from "./background/open.js";
+import { openMessage, parseOpenRequest, messageExists } from "./background/open.js";
 import { createOverlay } from "./background/overlay.js";
 import { createLabeler } from "./background/labels.js";
 import { createBadge } from "./background/badge.js";
@@ -93,13 +93,26 @@ api.runtime.onConnect.addListener((port) => {
   if (port.name === "search" && isOwn(port.sender)) endpoint.connect(port);
 });
 
+/**
+ * Open a message from the popup: close the popup, then open the message in the
+ * window below. A message that is gone is dropped from the index instead, and
+ * the popup, still open, is told so: `{gone: true}`.
+ */
+const openRequested = async ({ id, mode }) => {
+  if (!(await messageExists(api, id))) {
+    await service.forget([id]);
+    return { gone: true };
+  }
+  const windowId = overlay.parentWindowId();
+  await overlay.close();
+  await openMessage(api, id, mode, windowId);
+  return { opened: true };
+};
+
 api.runtime.onMessage.addListener((message, sender) => {
   if (!isOwn(sender)) return undefined;
   const request = parseOpenRequest(message);
-  if (request) {
-    const windowId = overlay.parentWindowId();
-    return overlay.close().then(() => openMessage(api, request.id, request.mode, windowId));
-  }
+  if (request) return openRequested(request);
   if (message?.type === "close") return overlay.close();
   return undefined;
 });
