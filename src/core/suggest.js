@@ -88,17 +88,47 @@ export const tokenAt = (input, cursor) => {
 
 // --- vocabulary --------------------------------------------------------------
 
-const ADDRESS = /(?:"([^"]*)"|([^,<"]*?))\s*<([^>]*)>|([^\s,<>"]+@[^\s,<>"]+)/g;
+/** Header strings longer than this are cut before parsing: no real mailbox list needs more. */
+const MAX_ADDRESS_TEXT = 4000;
+const BARE_ADDRESS = /^[^<>"]+@[^<>"]+$/;
+
+/** Split a header string at the commas outside of quotes. */
+const splitMailboxes = (text) => {
+  const pieces = [];
+  let quoted = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') quoted = !quoted;
+    else if (text[i] === "," && !quoted) {
+      pieces.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  pieces.push(text.slice(start));
+  return pieces;
+};
+
+const unquoteName = (name) =>
+  name.length > 1 && name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;
+
+/** `{name, address}` of one mailbox like `"Ann" <a@x>` or `a@x`, or null. Plain string scans: no backtracking. */
+const mailboxOf = (piece) => {
+  const open = piece.indexOf("<");
+  const close = open < 0 ? -1 : piece.indexOf(">", open);
+  if (close > open) {
+    return { name: unquoteName(piece.slice(0, open).trim()).trim(), address: piece.slice(open + 1, close).trim() };
+  }
+  const bare = piece.split(/\s+/).find((word) => BARE_ADDRESS.test(word));
+  return bare ? { name: "", address: bare } : null;
+};
 
 /** The `{name, address}` of each mailbox in a header string like `Ann <a@x>, b@y`. */
-export const parseAddresses = (text) => {
-  const found = [];
-  for (const [, quoted, plain, bracketed, bare] of (text ?? "").matchAll(ADDRESS)) {
-    const name = (quoted ?? plain ?? "").trim();
-    const address = (bracketed ?? bare ?? "").trim();
-    if (name || address) found.push({ name, address });
-  }
-  if (found.length === 0 && text?.trim()) found.push({ name: text.trim(), address: "" });
+export const parseAddresses = (raw) => {
+  const text = (raw ?? "").slice(0, MAX_ADDRESS_TEXT);
+  const found = splitMailboxes(text)
+    .map(mailboxOf)
+    .filter((box) => box && (box.name || box.address));
+  if (found.length === 0 && text.trim()) found.push({ name: text.trim(), address: "" });
   return found;
 };
 

@@ -124,3 +124,10 @@ test("suggestions replace only the word at the cursor", () => {
   const { start, end } = suggest({ input: "invoice fr march", cursor: 10, vocabulary, now: NOW });
   assert.deepEqual([start, end], [8, 10]);
 });
+
+test("parseAddresses stays fast on hostile input (no regex backtracking)", () => {
+  const start = performance.now();
+  parseAddresses(`a${" ".repeat(50_000)}b`);
+  parseAddresses(`${'"'.repeat(20_000)}${"<".repeat(20_000)}`);
+  assert.ok(performance.now() - start < 100);
+});

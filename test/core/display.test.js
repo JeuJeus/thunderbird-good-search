@@ -84,3 +84,10 @@ test("displayTags splits highlights between the tag names", () => {
   ]);
   assert.deepEqual(displayTags(undefined, [1]), []);
 });
+
+test("displayAuthor stays fast on hostile input (no regex backtracking)", () => {
+  const author = `a${" ".repeat(50_000)}<x`;
+  const start = performance.now();
+  assert.deepEqual(displayAuthor(author), { text: author, positions: [] });
+  assert.ok(performance.now() - start < 100);
+});

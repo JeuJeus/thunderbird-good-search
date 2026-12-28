@@ -43,7 +43,16 @@ export const ACCOUNT_COLORS = ["#0a84ff", "#f76b15", "#30a46c", "#8e4ec6", "#e54
 export const accountColors = (accounts) =>
   new Map(accounts.map((account, i) => [account.id, ACCOUNT_COLORS[i % ACCOUNT_COLORS.length]]));
 
-const NAME_AND_ADDRESS = /^\s*(.*?)\s*<[^>]*>\s*$/;
+/**
+ * Where the display name of `Name <address>` ends: the `<` that opens the final
+ * `<…>`, if the author ends with one; else -1. String scans, no regex backtracking.
+ */
+const addressStart = (author) => {
+  const end = author.trimEnd().length - 1;
+  if (end < 0 || author[end] !== ">") return -1;
+  const open = author.indexOf("<", author.lastIndexOf(">", end - 1) + 1);
+  return open < end ? open : -1;
+};
 
 /**
  * The part of an author to show: the display name, unless a highlight falls
@@ -51,7 +60,9 @@ const NAME_AND_ADDRESS = /^\s*(.*?)\s*<[^>]*>\s*$/;
  */
 export const displayAuthor = (author, positions = []) => {
   const full = { text: author, positions };
-  const rawName = author.match(NAME_AND_ADDRESS)?.[1];
+  const open = addressStart(author);
+  if (open < 0) return full;
+  const rawName = author.slice(0, open).trim();
   if (!rawName) return full;
   const quoted = rawName.length > 1 && rawName.startsWith('"') && rawName.endsWith('"');
   const name = quoted ? rawName.slice(1, -1) : rawName;
