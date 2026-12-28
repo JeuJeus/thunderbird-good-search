@@ -5,8 +5,26 @@
 // Thunderbird's own window, so a separate, undecorated-as-possible window is
 // the closest we get. It closes when it loses focus, like a quick-open box.
 
-export const OVERLAY_WIDTH = 680;
-export const OVERLAY_HEIGHT = 540;
+/**
+ * The overlay takes a share of the Thunderbird window it opens over, within
+ * limits: big enough for long subjects and snippets, never a second full window.
+ */
+export const OVERLAY_LIMITS = {
+  width: { share: 0.55, min: 760, max: 1040 },
+  height: { share: 0.7, min: 600, max: 860 },
+};
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** The overlay's size for a `parent` window; the minimum when its size is unknown. */
+export const overlaySize = (parent, limits = OVERLAY_LIMITS) => {
+  const along = (dimension) => {
+    const { share, min, max } = limits[dimension];
+    const extent = parent?.[dimension];
+    return Number.isFinite(extent) ? Math.round(clamp(extent * share, min, max)) : min;
+  };
+  return { width: along("width"), height: along("height") };
+};
 
 /** Where to put a `width`×`height` window so it sits centered over `parent`. */
 export const centeredOver = (parent, width, height) => {
@@ -17,7 +35,8 @@ export const centeredOver = (parent, width, height) => {
   };
 };
 
-export const createOverlay = ({ api, url, width = OVERLAY_WIDTH, height = OVERLAY_HEIGHT }) => {
+/** `size(parent)` gives the overlay's `{width, height}` for the window it opens over. */
+export const createOverlay = ({ api, url, size = overlaySize }) => {
   let overlayId = null;
   let parentId = null;
   let opening = null;
@@ -38,6 +57,7 @@ export const createOverlay = ({ api, url, width = OVERLAY_WIDTH, height = OVERLA
   const show = async () => {
     const parent = await api.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
     parentId = parent?.id ?? null;
+    const { width, height } = size(parent);
     const created = await api.windows.create({
       url,
       type: "popup",
