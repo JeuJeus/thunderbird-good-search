@@ -172,3 +172,10 @@ test("in: matches the account name, the folder path, or both", () => {
   assert.deepEqual(ids(run(records, "-in:work")), [2]);
   assert.deepEqual(run(records, "in:work").results[0].highlights.folder, [0, 1, 2, 3]);
 });
+
+test("messages in Trash or Junk rank below the rest, but are still found", () => {
+  const records = [rec(1, { subject: "invoice", discarded: true }), rec(2, { subject: "invoice" })];
+  assert.deepEqual(ids(run(records, "invoice")), [2, 1]);
+  assert.deepEqual(ids(run(records, "")), [2, 1]);
+  assert.deepEqual(ids(run([records[0]], "invoice")), [1]);
+});

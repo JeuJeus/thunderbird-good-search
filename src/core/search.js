@@ -10,6 +10,8 @@ export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"];
 const FIELD_WEIGHTS = { subject: 1, author: 1, recipients: 0.7, folder: 0.5 };
 
 const RECENCY_MAX_BONUS = 24;
+/** Messages in Trash or Junk (record.discarded) score this fraction: found, but below the rest. */
+const DISCARDED_WEIGHT = 0.5;
 const RECENCY_HALF_LIFE_DAYS = 30;
 const DAY_MS = 86_400_000;
 
@@ -155,7 +157,8 @@ export const search = (prepared, query, { now = Date.now(), limit = 50, body = n
     const score = scoreOf(entry);
     if (score !== NO_MATCH) {
       matched.push(entry);
-      top.offer({ entry, score: score + recencyBonus(entry.record.date, now) });
+      const total = score + recencyBonus(entry.record.date, now);
+      top.offer({ entry, score: entry.record.discarded ? total * DISCARDED_WEIGHT : total });
     }
   }
   return {

@@ -10,6 +10,7 @@ import { createSearchEndpoint, STATUS_THROTTLE_MS } from "./background/endpoint.
 import { createIdbStore, createSessionMarker } from "./background/store.js";
 import { openMessage, parseOpenRequest } from "./background/open.js";
 import { createOverlay } from "./background/overlay.js";
+import { createLabeler } from "./background/labels.js";
 import { SETTINGS_KEY, normalizeSettings, isSearched, isTextRead } from "./core/settings.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
@@ -21,16 +22,9 @@ const settingsLoaded = api.storage.local
   .then((stored) => (settings = normalizeSettings(stored[SETTINGS_KEY])))
   .catch((error) => console.warn("[good-search] could not load the settings:", error));
 
-// Account names, for result rows and `in:`. Headers only carry the account id.
-let accountNames = new Map();
-const loadAccountNames = async () => {
-  try {
-    accountNames = new Map((await api.accounts.list(false)).map((account) => [account.id, account.name]));
-  } catch (error) {
-    console.warn("[good-search] could not list the accounts:", error);
-  }
-};
-const accountsLoaded = loadAccountNames();
+// Account names and Trash/Junk folders, added to every record.
+const labeler = createLabeler({ api });
+const labelsLoaded = labeler.load();
 
 const store = createIdbStore();
 const service = createIndexService({
@@ -38,10 +32,10 @@ const service = createIndexService({
   store,
   session: createSessionMarker(api.storage.session),
   includes: (record) => isSearched(settings, record),
-  label: (record) => ({ ...record, account: accountNames.get(record.accountId) ?? "" }),
+  label: labeler.label,
 });
 service.register();
-const ready = Promise.all([settingsLoaded, accountsLoaded]).then(() => service.start());
+const ready = Promise.all([settingsLoaded, labelsLoaded]).then(() => service.start());
 
 // Message text: indexed in the background once the header index is loaded.
 const bodies = createBodyService({ api, store, headers: service, readsText: (record) => isTextRead(settings, record) });
@@ -56,9 +50,18 @@ api.storage.onChanged.addListener(async (changes, area) => {
   await bodies.refilter();
 });
 
-for (const event of [api.accounts.onCreated, api.accounts.onUpdated, api.accounts.onDeleted]) {
+const { accounts, folders } = api;
+for (const event of [
+  accounts.onCreated,
+  accounts.onUpdated,
+  accounts.onDeleted,
+  folders.onCreated,
+  folders.onRenamed,
+  folders.onMoved,
+  folders.onDeleted,
+]) {
   event.addListener(async () => {
-    await loadAccountNames();
+    await labeler.load();
     await service.relabel();
   });
 }

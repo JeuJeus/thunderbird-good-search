@@ -23,7 +23,7 @@ Press **Alt+Shift+Space** or click the toolbar button.
 - Case and accents are ignored: `muller` finds `Müller`.
 - Free words need 3+ characters to be looked up in the message text.
 - Each result shows its account, marked with a color dot per account.
-- Header matches and recent mail rank higher. An empty query lists the newest mail.
+- Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.
 
 | Key                                       | Action             |
 | ----------------------------------------- | ------------------ |
