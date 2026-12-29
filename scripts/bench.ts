@@ -12,9 +12,13 @@ const count = Number(process.argv[2] ?? DEFAULT_MESSAGES);
 
 /** Each query is timed this many times (after one warm-up run), and the mean shown. */
 const RUNS = 5;
-/** Synthetic mail: subjects end in "#<number below this>", dates go back up to this many ms (~1 year). */
+/**
+ * Synthetic mail: subjects end in "#<number below this>", dates go back up to
+ * this many seconds (~1 year). Seconds, as rand() only reaches 2^31 (25 days in ms).
+ */
 const SUBJECT_NUMBERS = 10_000;
-const MAX_AGE_MS = 3e10;
+const MAX_AGE_S = 3e7;
+const MS_PER_S = 1000;
 /** One message in this many is unread, and one in this many flagged. */
 const READ_ODDS = 3;
 const FLAGGED_ODDS = 20;
@@ -67,7 +71,7 @@ const records = Array.from({ length: count }, (_, id) =>
     author: `${pick(names)} <${pick(words)}@example.com>`,
     recipients: `${pick(names)} <me@example.com>, ${pick(names)} <team@example.com>`,
     folder: pick(["INBOX", "INBOX/Work", "Archive/2024", "Sent", "Lists/dev"]),
-    date: Date.now() - rand(MAX_AGE_MS),
+    date: Date.now() - rand(MAX_AGE_S) * MS_PER_S,
     read: rand(READ_ODDS) > 0,
     flagged: rand(FLAGGED_ODDS) === 0,
     tags: [],
