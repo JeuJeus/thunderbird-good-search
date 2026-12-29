@@ -7,4 +7,4 @@
 - **The text index costs memory and start-up time.** On 100k synthetic messages with ~200 distinct words each, it takes ~100 MB of memory and ~5 s to load at start. It loads in batches, and header search works meanwhile. The first full read of all texts takes much longer, depending on the mailbox. That hasn't been measured on real mail yet.
 - **Text matching is by word start.** `gard` does not find "Regard"; `*gard` does, as `*` works within a word of the text (the index stores words, not their order). Phrases are not checked for word order or adjacency.
 - **A folder that fails to crawl loses its texts.** Clean-up runs once the header crawl is done. If a folder could not be listed, its messages' texts are dropped and read again later.
-- **Broad queries are slowest.** Multi-word queries that match nearly everything, like `pr rep`, take up to ~80 ms per keystroke on 100k messages.
+- **Broad queries are slowest.** Multi-word queries that match nearly everything, like `pr rep`, take up to ~40 ms per keystroke on 100k messages; with the text index, up to ~60 ms.
