@@ -209,3 +209,44 @@ test("packed postings answer like unpacked ones, through adds, replacements, rem
     }
   }
 });
+
+test("a snapshot, stored and restored, answers like the index it was taken of, and takes changes after", () => {
+  const original = createBodyIndex({ compactAfter: 2 });
+  original.addAll([
+    ["a", tokenize("your radon regard"), ["x.pdf"]],
+    ["b", tokenize("budget invoice"), []],
+    ["c", tokenize("radon budget")],
+  ]);
+  original.removeAll(["b"]);
+  original.addAll([["d", tokenize("regard invoice")]]);
+  const restored = createBodyIndex({ compactAfter: 2 });
+  assert.equal(restored.restore(structuredClone(original.snapshot())), true);
+  for (const value of ["radon", "re", "budget", "inv", "radon regard", "*gard"]) {
+    assert.deepEqual(docsOf(restored, restored.match({ value })), docsOf(original, original.match({ value })), value);
+  }
+  assert.equal(restored.size(), 3);
+  assert.equal(restored.hasAttachments(restored.docOf("a")), true);
+  assert.equal(restored.isStale("c"), true, "unknown attachments stay unknown");
+  restored.addAll([["e", tokenize("radon zebra")]]);
+  restored.removeAll(["a", "c"]);
+  assert.deepEqual(docsOf(restored, restored.match({ value: "radon" })), ["e"]);
+  assert.deepEqual(docsOf(restored, restored.match({ value: "zeb" })), ["e"]);
+});
+
+test("restore refuses what is no valid snapshot, and leaves the index as it was", () => {
+  const index = indexOf({ a: "radon" });
+  const good = createBodyIndex();
+  good.addAll([["x", tokenize("radon regard")]]);
+  const valid = good.snapshot();
+  const broken: readonly unknown[] = [
+    null,
+    "snapshot",
+    { ...valid, format: 0 },
+    { ...valid, packed: [0, 0] },
+    { ...valid, packed: Uint32Array.of(0, 7) },
+    { ...valid, starts: Uint32Array.of(0, 2) },
+    { ...valid, keys: ["x", "x"], attached: Int8Array.of(-1, -1) },
+  ];
+  for (const snapshot of broken) assert.equal(index.restore(snapshot), false, JSON.stringify(snapshot));
+  assert.deepEqual(docsOf(index, index.match({ value: "radon" })), ["a"]);
+});

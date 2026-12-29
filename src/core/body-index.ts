@@ -138,7 +138,61 @@ export interface BodyIndex {
    * is not checked.
    */
   readonly match: (term: { readonly value: string; readonly exact?: boolean }) => DocumentSet | null;
+  /** The whole index, packed, to store and restore() later instead of adding every document again. */
+  readonly snapshot: () => BodySnapshot;
+  /** Replace what the index holds with a snapshot; false (and nothing changed) if it is not a valid one. */
+  readonly restore: (snapshot: unknown) => boolean;
 }
+
+/** Bumped when the snapshot's layout changes: older snapshots are then rebuilt from the stored words. */
+export const SNAPSHOT_FORMAT = 1;
+
+/**
+ * The index as stored: structured-clonable, so IndexedDB takes it as it is.
+ * Documents and tokens by number; `keys` is null for removed documents, and
+ * `attached` is 1, 0 or -1 (unknown) per document.
+ */
+export interface BodySnapshot {
+  readonly format: typeof SNAPSHOT_FORMAT;
+  readonly keys: readonly (string | null)[];
+  readonly attached: Int8Array;
+  /** The tokens, joined by spaces: they are runs of letters and digits. */
+  readonly tokens: string;
+  readonly starts: Uint32Array;
+  readonly packed: Uint32Array;
+}
+
+const isKeyList = (keys: unknown): keys is readonly (string | null)[] =>
+  Array.isArray(keys) && keys.every((key) => key === null || typeof key === "string");
+
+/** Whether a stored value has the shape of a snapshot; fits() checks that its parts agree. */
+const isSnapshot = (value: unknown): value is BodySnapshot => {
+  if (typeof value !== "object" || value === null) return false;
+  const { format, keys, attached, tokens, starts, packed } = value as Readonly<Record<string, unknown>>;
+  return (
+    format === SNAPSHOT_FORMAT &&
+    isKeyList(keys) &&
+    attached instanceof Int8Array &&
+    attached.length === keys.length &&
+    typeof tokens === "string" &&
+    starts instanceof Uint32Array &&
+    packed instanceof Uint32Array
+  );
+};
+
+/**
+ * Whether the postings of a snapshot fit its tokens and documents (else they
+ * would point out of bounds), and no key is there twice.
+ */
+const fits = ({ keys, starts, packed }: BodySnapshot, tokenCount: number): boolean =>
+  new Set(keys.filter((key) => key !== null)).size === keys.filter((key) => key !== null).length &&
+  starts.length === tokenCount + 1 &&
+  starts[0] === 0 &&
+  starts[tokenCount] === packed.length &&
+  starts.every((start, i) => i === 0 || start >= (starts[i - 1] ?? 0)) &&
+  packed.every((doc) => doc < keys.length);
+
+const ATTACHED_CODE = { yes: 1, no: 0, unknown: -1 } as const;
 
 interface TokenCacheEntry {
   readonly ids: number[];
@@ -156,8 +210,8 @@ export const createBodyIndex = ({
   const tokens: string[] = [];
   // The packed postings: the documents of token id t are packed[starts[t]] up to
   // packed[starts[t + 1]]. Token ids from starts.length - 1 on have none packed.
-  let packed = new Uint32Array(0);
-  let starts = new Uint32Array(1);
+  let packed: Uint32Array = new Uint32Array(0);
+  let starts: Uint32Array = new Uint32Array(1);
   // The documents added since, per token id; and how many there are in all.
   let tail: (number[] | undefined)[] = [];
   let tailSize = 0;
@@ -457,6 +511,52 @@ export const createBodyIndex = ({
       if (!forgotten.includes(true)) return;
       compact();
       changed();
+    },
+
+    snapshot() {
+      if (tailSize > 0) packTail();
+      return {
+        format: SNAPSHOT_FORMAT,
+        keys: [...keys],
+        attached: Int8Array.from(keys, (_, doc) => {
+          const has = attached[doc];
+          if (has === undefined) return ATTACHED_CODE.unknown;
+          return has ? ATTACHED_CODE.yes : ATTACHED_CODE.no;
+        }),
+        tokens: tokens.join(" "),
+        starts,
+        packed,
+      };
+    },
+
+    restore(snapshot) {
+      if (!isSnapshot(snapshot)) return false;
+      const restoredTokens = snapshot.tokens ? snapshot.tokens.split(" ") : [];
+      if (!fits(snapshot, restoredTokens.length)) return false;
+      tokens.length = 0;
+      tokenIds.clear();
+      for (const token of restoredTokens) {
+        tokenIds.set(token, tokens.length);
+        tokens.push(token);
+      }
+      keys.length = 0;
+      attached.length = 0;
+      docs.clear();
+      removed = 0;
+      for (const [doc, key] of snapshot.keys.entries()) {
+        keys.push(key);
+        const code = snapshot.attached[doc];
+        attached.push(code === ATTACHED_CODE.unknown || key === null ? undefined : code === ATTACHED_CODE.yes);
+        if (key === null) removed++;
+        else docs.set(key, doc);
+      }
+      starts = snapshot.starts;
+      packed = snapshot.packed;
+      tail = emptyTail(tokens.length);
+      tailSize = 0;
+      tokenCache = new Map();
+      changed();
+      return true;
     },
 
     match({ value, exact = false }) {

@@ -8,6 +8,10 @@
 // to be read again. Texts stored before attachments were recorded are read
 // once more, after all unread messages.
 //
+// At start the body index is restored from its stored snapshot if there is
+// one, instead of being rebuilt from the words of every text (seconds on 100k
+// messages). A new snapshot is stored a little after reading stops.
+//
 // It follows every record of the header index (~100k) as it changes, in Maps
 // and Sets changed in place (see eslint.config.ts).
 
@@ -35,6 +39,8 @@ const MS_PER_SECOND = 1000;
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_BATCH_SIZE = 20;
 const DEFAULT_PAUSE_MS = 25;
+/** A snapshot of the body index is stored this long after reading stops, if it changed. */
+const SNAPSHOT_DELAY_MS = 3000;
 
 /** Reading one message may hang (e.g. IMAP); give up on it after this long. */
 export const READ_TIMEOUT_MS = 30_000;
@@ -91,9 +97,68 @@ export interface BodyServiceOptions {
   readonly batchSize?: number;
   readonly pauseMs?: number;
   readonly readTimeoutMs?: number;
+  readonly snapshotDelayMs?: number;
   readonly log?: Log;
   readonly info?: (message: string) => void;
 }
+
+interface SnapshotSaver {
+  /** Store a snapshot of the index a while from now, if it changed by then. */
+  readonly schedule: () => void;
+  /** The index as it is now is stored (it was just restored from there). */
+  readonly stored: () => void;
+}
+
+/**
+ * Stores snapshots of `index` in `store`, `delayMs` after the last call of
+ * schedule(), unless it is `busy()` or unchanged. If texts are being written,
+ * it tries again later.
+ */
+const createSnapshotSaver = ({
+  index,
+  store,
+  busy,
+  delayMs = SNAPSHOT_DELAY_MS,
+  log,
+}: {
+  readonly index: BodyIndex;
+  readonly store: Store;
+  readonly busy: () => boolean;
+  readonly delayMs?: number | undefined;
+  readonly log: Log;
+}): SnapshotSaver => {
+  // The index version the stored snapshot holds; -1 for none known.
+  const storedVersion = cell(-1);
+  const timer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const save = async (): Promise<void> => {
+    if (busy() || index.version() === storedVersion.get()) return;
+    const version = cell(-1);
+    const saved = await store
+      .saveBodySnapshot(() => {
+        version.set(index.version());
+        return index.snapshot();
+      })
+      .catch((error: unknown) => {
+        log("[good-search] could not store the text index:", error);
+        return true;
+      });
+    if (saved) storedVersion.set(version.get());
+    else schedule();
+  };
+
+  const schedule = (): void => {
+    clearTimeout(timer.get());
+    timer.set(setTimeout(() => void save(), delayMs));
+  };
+
+  return {
+    schedule,
+    stored: () => {
+      storedVersion.set(index.version());
+    },
+  };
+};
 
 export const createBodyService = ({
   api,
@@ -106,6 +171,7 @@ export const createBodyService = ({
   batchSize = DEFAULT_BATCH_SIZE,
   pauseMs = DEFAULT_PAUSE_MS,
   readTimeoutMs = READ_TIMEOUT_MS,
+  snapshotDelayMs,
   log = console.warn,
   info = console.info,
 }: BodyServiceOptions): BodyService => {
@@ -314,6 +380,14 @@ export const createBodyService = ({
     if (again.get() || pending.size > 0) await drainAll();
   };
 
+  const snapshots = createSnapshotSaver({
+    index,
+    store,
+    busy: () => running !== null,
+    delayMs: snapshotDelayMs,
+    log,
+  });
+
   /** Read what is missing; if called while reading, look again afterwards. */
   const kick = (): Promise<void> => {
     if (state === "loading") return Promise.resolve();
@@ -325,12 +399,29 @@ export const createBodyService = ({
       running = null;
       state = "ready";
       notify();
+      snapshots.schedule();
     });
     return running;
   };
 
-  /** Load the stored words of every text into the index. */
+  /** Restore the index from its stored snapshot; false if there is no valid one. */
+  const restoreSnapshot = async (): Promise<boolean> => {
+    const started = Date.now();
+    const snapshot = await store.loadBodySnapshot().catch((error: unknown) => {
+      log("[good-search] could not load the stored text index:", error);
+      return undefined;
+    });
+    if (snapshot === undefined || !index.restore(snapshot)) return false;
+    snapshots.stored();
+    progress = { done: index.size(), total: 0 };
+    notify();
+    info(`[good-search] loaded the text index of ${index.size()} messages in ${Date.now() - started} ms`);
+    return true;
+  };
+
+  /** Load the stored words of every text into the index: from the snapshot, else text by text. */
   const loadStored = async (): Promise<void> => {
+    if (await restoreSnapshot()) return;
     try {
       for await (const batch of store.loadBodyTokens()) {
         index.addAll(batch.map(indexEntry));

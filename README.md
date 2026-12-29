@@ -67,7 +67,7 @@ Per account and folder (inherited by subfolders):
 ## How it works
 
 - The background script crawls every message's headers into an in-memory index and follows Thunderbird's change events.
-- It reads each message's text once, newest first, into a word index. Words and the first 20,000 characters (for snippets) are stored in IndexedDB.
+- It reads each message's text once, newest first, into a word index. Words, a snapshot of the word index (for a fast start) and the first 20,000 characters (for snippets) are stored in IndexedDB.
 - Fuzzy matching (fzf-style) with a prefilter, top-k selection and incremental narrowing.
 
 ## Development

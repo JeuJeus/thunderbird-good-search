@@ -7,6 +7,9 @@
 // the session: `bodyTokens` holds each message's words and attachment names
 // (loaded at start-up to build the body index), `bodyTexts` its text (read
 // only for snippets). Rows stored before attachments were recorded lack them.
+// `bodySnapshot` holds the body index built from them, to load instead of
+// rebuilding it. Every write of texts deletes it in the same transaction, so a
+// snapshot there always matches the texts.
 
 import { cell } from "../core/cell.ts";
 import type { MessageRecord } from "../core/record.ts";
@@ -15,11 +18,14 @@ import type { StorageArea } from "../thunderbird.ts";
 const DB_NAME = "good-search";
 // Version 3 drops the texts stored before: they may hold the decrypted text of
 // encrypted mail. They are read again, without decrypting (body-text.ts).
-const DB_VERSION = 3;
+// Version 4 adds the snapshot of the body index.
+const DB_VERSION = 4;
 const RECORDS = "records";
 const META = "meta";
 const BODY_TOKENS = "bodyTokens";
 const BODY_TEXTS = "bodyTexts";
+const BODY_SNAPSHOT = "bodySnapshot";
+const SNAPSHOT_KEY = "index";
 const SESSION_KEY = "indexSession";
 /** Databases older than this hold texts that may be decrypted: they are dropped (see DB_VERSION). */
 const FIRST_VERSION_WITHOUT_DECRYPTED_TEXT = 3;
@@ -54,6 +60,14 @@ export interface Store {
   readonly deleteBodies: (keys: readonly string[]) => Promise<void>;
   /** The stored texts of the keys that have one. */
   readonly getBodyTexts: (keys: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  /** The stored snapshot of the body index, if there is one: whatever was stored. */
+  readonly loadBodySnapshot: () => Promise<unknown>;
+  /**
+   * Store the snapshot `capture` gives, unless texts are being written: then
+   * it would miss them, and false is returned (try again later). `capture` is
+   * called right before the snapshot is written, so writes after it delete it.
+   */
+  readonly saveBodySnapshot: (capture: () => unknown) => Promise<boolean>;
 }
 
 /** Whether the stored index belongs to this session, and claiming it for this session. */
@@ -89,6 +103,7 @@ const createMissingStores = (db: IDBDatabase): void => {
   if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
   if (!db.objectStoreNames.contains(BODY_TOKENS)) db.createObjectStore(BODY_TOKENS, { keyPath: "key" });
   if (!db.objectStoreNames.contains(BODY_TEXTS)) db.createObjectStore(BODY_TEXTS, { keyPath: "key" });
+  if (!db.objectStoreNames.contains(BODY_SNAPSHOT)) db.createObjectStore(BODY_SNAPSHOT);
 };
 
 const openDatabase = (indexedDB: IDBFactory): Promise<IDBDatabase> => {
@@ -151,6 +166,22 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
     return result;
   };
 
+  // Text writes not yet committed: a snapshot taken meanwhile would miss them.
+  const writing = cell(0);
+  /** Write texts with `work`, and delete the snapshot in the same transaction. */
+  const writeBodies = async (work: (tokens: IDBObjectStore, texts: IDBObjectStore) => void): Promise<void> => {
+    writing.update((count) => count + 1);
+    try {
+      await transaction([BODY_TOKENS, BODY_TEXTS, BODY_SNAPSHOT], "readwrite", ([tokens, texts, snapshot]) => {
+        if (!tokens || !texts || !snapshot) return;
+        work(tokens, texts);
+        snapshot.delete(SNAPSHOT_KEY);
+      });
+    } finally {
+      writing.update((count) => count - 1);
+    }
+  };
+
   /** The stored token rows after `after` (all from the start if undefined), batch by batch. */
   const tokenBatches = async function* (
     batchSize: number,
@@ -189,18 +220,30 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
     },
     loadBodyTokens: (batchSize = DEFAULT_TOKEN_BATCH) => tokenBatches(batchSize),
     putBodies: (list) =>
-      transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", ([tokens, texts]) => {
+      writeBodies((tokens, texts) => {
         list.forEach(({ key, tokens: words, text, attachments }) => {
-          tokens?.put({ key, tokens: words.join(" "), attachments });
-          texts?.put({ key, text });
+          tokens.put({ key, tokens: words.join(" "), attachments });
+          texts.put({ key, text });
         });
       }),
     deleteBodies: (keys) =>
-      transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", (stores) => {
+      writeBodies((tokens, texts) => {
         keys.forEach((key) => {
-          stores.forEach((store) => store.delete(key));
+          tokens.delete(key);
+          texts.delete(key);
         });
       }),
+    loadBodySnapshot: () =>
+      request(BODY_SNAPSHOT, "readonly", (store) => store.get(SNAPSHOT_KEY) as IDBRequest<unknown>),
+    saveBodySnapshot: async (capture) => {
+      const opened = await database();
+      // Synchronous from here to put(): no write can start in between.
+      if (writing.get() > 0) return false;
+      const tx = opened.transaction(BODY_SNAPSHOT, "readwrite");
+      tx.objectStore(BODY_SNAPSHOT).put(capture(), SNAPSHOT_KEY);
+      await committed(tx);
+      return true;
+    },
     getBodyTexts: async (keys) => {
       const tx = (await database()).transaction(BODY_TEXTS, "readonly");
       const store = tx.objectStore(BODY_TEXTS);

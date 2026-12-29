@@ -37,7 +37,16 @@ const setup = async ({
   const api = fakeApi({ folders: [inbox], messages: { INBOX: mail } });
   const headers = createIndexService({ api, store, session: fakeSession(), index: headerIndex, log: quiet });
   headers.register();
-  const bodies = createBodyService({ api, store, headers, pauseMs: 0, log: quiet, info: quiet, ...options });
+  const bodies = createBodyService({
+    api,
+    store,
+    headers,
+    pauseMs: 0,
+    snapshotDelayMs: 0,
+    log: quiet,
+    info: quiet,
+    ...options,
+  });
   onCreated?.(bodies);
   await headers.start();
   await headers.idle();
@@ -153,7 +162,7 @@ test("stored texts load in batches, reported as loading", async () => {
   const api = fakeApi({ folders: [inbox], messages: { INBOX: [] } });
   const headers = createIndexService({ api, store, session: fakeSession(), log: quiet });
   await headers.start();
-  const bodies = createBodyService({ api, store, headers, pauseMs: 0, log: quiet, info: quiet });
+  const bodies = createBodyService({ api, store, headers, pauseMs: 0, snapshotDelayMs: 0, log: quiet, info: quiet });
   bodies.subscribe((s) => {
     seen.add(`${s.state}:${s.done}`);
   });
@@ -190,6 +199,7 @@ test("texts of excluded folders are not read, and dropped when a folder gets exc
     headers,
     readsText: (r) => !textless.get().has(r.folder),
     pauseMs: 0,
+    snapshotDelayMs: 0,
     log: quiet,
     info: quiet,
   });
@@ -337,4 +347,62 @@ test("phraseMisses finds the results whose text has the words of a phrase, but a
   );
   assert.deepEqual([...(await env.bodies.phraseMisses(results))], [2]);
   assert.deepEqual([...(await env.bodies.phraseMisses(resultsFor(env, "radon regard")))], [], "no phrase, no check");
+});
+
+const tick = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 5);
+  });
+
+/** A store whose stored words count how often they are loaded. */
+const countingStore = (store: FakeStore) => {
+  const loads = recorder<number>();
+  const counted: FakeStore = {
+    ...store,
+    loadBodyTokens: (batchSize) => {
+      loads.add(1);
+      return store.loadBodyTokens(batchSize);
+    },
+  };
+  return { store: counted, loads: () => loads.all().length };
+};
+
+test("once reading stops, the text index is stored, and the next start loads it instead of rebuilding", async () => {
+  const mail = [header(1, inbox, { body: "Your Radon Regard" }), header(2, inbox, { body: "budget" })];
+  const first = await setup({ mail });
+  await tick();
+  assert.notEqual(first.store.snapshot(), undefined);
+
+  const { store, loads } = countingStore(first.store);
+  const again = await setup({ mail, store });
+  assert.equal(loads(), 0, "the stored words were not loaded");
+  assert.deepEqual(again.api.textRequests, [], "nothing read again");
+  assert.deepEqual(find(again, "radon regard"), [1]);
+  assert.deepEqual(find(again, "budg"), [2]);
+  await tick();
+  assert.equal(store.snapshotsSaved(), first.store.snapshotsSaved(), "unchanged: not stored again");
+});
+
+test("a text written after the snapshot deletes it, so the next start rebuilds from the stored words", async () => {
+  const first = await setup({ mail: [header(1, inbox, { body: "radon" })] });
+  await tick();
+  await first.store.putBodies([{ key: "9@example.com", tokens: ["zebra"], text: "zebra", attachments: [] }]);
+  assert.equal(first.store.snapshot(), undefined);
+
+  const { store, loads } = countingStore(first.store);
+  const again = await setup({ mail: [header(1, inbox, { body: "radon" })], store });
+  assert.equal(loads(), 1);
+  assert.deepEqual(find(again, "radon"), [1]);
+  await tick();
+  assert.notEqual(store.snapshot(), undefined, "stored anew");
+});
+
+test("a stored snapshot that is no valid one is ignored, and the index rebuilt", async () => {
+  const store = fakeStore([], {}, [{ key: "1@example.com", tokens: ["radon"], text: "radon", attachments: [] }], {
+    format: 1,
+    keys: ["1@example.com"],
+  });
+  const env = await setup({ mail: [header(1, inbox, { body: "radon" })], store });
+  assert.deepEqual(find(env, "radon"), [1]);
+  assert.deepEqual(env.api.textRequests, []);
 });
