@@ -4,19 +4,28 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "test:watch": "node --test --watch",
-    "lint": "eslint .",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:watch": "node --test --watch \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.build.json --noEmit",
+    "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run lint && npm run format:check && npm test",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "build": "./scripts/build.sh",
+    "dev": "node scripts/dev.ts",
     "screenshot": "./scripts/screenshot/take.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
+    "eslint-plugin-functional": "^10.0.1",
     "globals": "^17.15.1",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.79.0"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

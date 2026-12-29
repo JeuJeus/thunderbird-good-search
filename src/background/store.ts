@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// IndexedDB persistence for the index, and a marker in storage.session telling
+// whether the stored index belongs to the running Thunderbird session.
+//
+// Message text is kept apart, keyed by the Message-ID header, so it outlives
+// the session: `bodyTokens` holds each message's words and attachment names
+// (loaded at start-up to build the body index), `bodyTexts` its text (read
+// only for snippets). Rows stored before attachments were recorded lack them.
+
+import { cell } from "../core/cell.ts";
+import type { MessageRecord } from "../core/record.ts";
+import type { StorageArea } from "../thunderbird.ts";
+
+const DB_NAME = "good-search";
+// Version 3 drops the texts stored before: they may hold the decrypted text of
+// encrypted mail. They are read again, without decrypting (body-text.ts).
+const DB_VERSION = 3;
+const RECORDS = "records";
+const META = "meta";
+const BODY_TOKENS = "bodyTokens";
+const BODY_TEXTS = "bodyTexts";
+const SESSION_KEY = "indexSession";
+/** Databases older than this hold texts that may be decrypted: they are dropped (see DB_VERSION). */
+const FIRST_VERSION_WITHOUT_DECRYPTED_TEXT = 3;
+const DEFAULT_TOKEN_BATCH = 2000;
+
+/** The stored words of a message text; `attachments` is missing in rows stored before they were recorded. */
+export interface StoredTokens {
+  readonly key: string;
+  readonly tokens: readonly string[];
+  readonly attachments?: readonly string[] | undefined;
+}
+
+/** A freshly read message text, as it is stored. */
+export interface StoredBody {
+  readonly key: string;
+  readonly tokens: readonly string[];
+  readonly text: string;
+  readonly attachments: readonly string[];
+}
+
+export interface Store {
+  readonly loadAll: () => Promise<readonly MessageRecord[]>;
+  readonly putAll: (records: readonly MessageRecord[]) => Promise<void>;
+  readonly deleteIds: (ids: readonly number[]) => Promise<void>;
+  /** Forget the records and the meta data; message texts are kept. */
+  readonly clear: () => Promise<void>;
+  readonly getMeta: (key: string) => Promise<unknown>;
+  readonly setMeta: (key: string, value: unknown) => Promise<void>;
+  /** The words of every stored message text, in batches. */
+  readonly loadBodyTokens: (batchSize?: number) => AsyncGenerator<readonly StoredTokens[], void, undefined>;
+  readonly putBodies: (bodies: readonly StoredBody[]) => Promise<void>;
+  readonly deleteBodies: (keys: readonly string[]) => Promise<void>;
+  /** The stored texts of the keys that have one. */
+  readonly getBodyTexts: (keys: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+}
+
+/** Whether the stored index belongs to this session, and claiming it for this session. */
+export interface SessionMarker {
+  readonly isCurrent: () => Promise<boolean>;
+  readonly claim: () => Promise<void>;
+}
+
+/** A row as stored in `bodyTokens`: the words joined by spaces, which loads much faster than an array. */
+interface TokenRow {
+  readonly key: string;
+  readonly tokens?: string;
+  readonly attachments?: readonly string[];
+}
+
+interface TextRow {
+  readonly key: string;
+  readonly text: string;
+}
+
+const promised = <T>(request: IDBRequest<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    request.addEventListener("success", () => {
+      resolve(request.result);
+    });
+    request.addEventListener("error", () => {
+      reject(request.error ?? new Error("IndexedDB request failed"));
+    });
+  });
+
+const createMissingStores = (db: IDBDatabase): void => {
+  if (!db.objectStoreNames.contains(RECORDS)) db.createObjectStore(RECORDS, { keyPath: "id" });
+  if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
+  if (!db.objectStoreNames.contains(BODY_TOKENS)) db.createObjectStore(BODY_TOKENS, { keyPath: "key" });
+  if (!db.objectStoreNames.contains(BODY_TEXTS)) db.createObjectStore(BODY_TEXTS, { keyPath: "key" });
+};
+
+const openDatabase = (indexedDB: IDBFactory): Promise<IDBDatabase> => {
+  const request = indexedDB.open(DB_NAME, DB_VERSION);
+  request.addEventListener("upgradeneeded", ({ oldVersion }) => {
+    const db = request.result;
+    if (oldVersion < FIRST_VERSION_WITHOUT_DECRYPTED_TEXT) {
+      [BODY_TOKENS, BODY_TEXTS]
+        .filter((name) => db.objectStoreNames.contains(name))
+        .forEach((name) => {
+          db.deleteObjectStore(name);
+        });
+    }
+    createMissingStores(db);
+  });
+  return promised(request);
+};
+
+/** Resolves when `tx` has committed. */
+const committed = (tx: IDBTransaction): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const failed = (): void => {
+      reject(tx.error ?? new Error("IndexedDB transaction failed"));
+    };
+    tx.addEventListener("complete", () => {
+      resolve();
+    });
+    tx.addEventListener("error", failed);
+    tx.addEventListener("abort", failed);
+  });
+
+export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): Store => {
+  const db = cell<Promise<IDBDatabase> | null>(null);
+  const database = (): Promise<IDBDatabase> => {
+    const opened = db.get() ?? openDatabase(indexedDB);
+    db.set(opened);
+    return opened;
+  };
+
+  /** Run `work` on the stores `names` in one transaction; resolves when it has committed. */
+  const transaction = async (
+    names: readonly string[],
+    mode: IDBTransactionMode,
+    work: (stores: readonly IDBObjectStore[]) => void,
+  ): Promise<void> => {
+    const tx = (await database()).transaction([...names], mode);
+    work(names.map((name) => tx.objectStore(name)));
+    await committed(tx);
+  };
+
+  /** One request on store `name`; resolves to its result once the transaction has committed. */
+  const request = async <T>(
+    name: string,
+    mode: IDBTransactionMode,
+    make: (store: IDBObjectStore) => IDBRequest<T>,
+  ): Promise<T> => {
+    const tx = (await database()).transaction(name, mode);
+    const result = promised(make(tx.objectStore(name)));
+    await committed(tx);
+    return result;
+  };
+
+  /** The stored token rows after `after` (all from the start if undefined), batch by batch. */
+  const tokenBatches = async function* (
+    batchSize: number,
+    after?: IDBValidKey,
+  ): AsyncGenerator<readonly StoredTokens[], void, undefined> {
+    const range = after === undefined ? null : IDBKeyRange.lowerBound(after, true);
+    const rows = (await request(BODY_TOKENS, "readonly", (store) => store.getAll(range, batchSize))) as TokenRow[];
+    const last = rows.at(-1);
+    if (!last) return;
+    yield rows.map(({ key, tokens, attachments }) => ({
+      key,
+      tokens: tokens ? tokens.split(" ") : [],
+      attachments,
+    }));
+    if (rows.length === batchSize) yield* tokenBatches(batchSize, last.key);
+  };
+
+  return {
+    loadAll: async () =>
+      (await request(RECORDS, "readonly", (records) => records.getAll())) as readonly MessageRecord[],
+    putAll: (list) =>
+      transaction([RECORDS], "readwrite", ([records]) => {
+        list.forEach((record) => records?.put(record));
+      }),
+    deleteIds: (ids) =>
+      transaction([RECORDS], "readwrite", ([records]) => {
+        ids.forEach((id) => records?.delete(id));
+      }),
+    clear: () =>
+      transaction([RECORDS, META], "readwrite", (stores) => {
+        stores.forEach((store) => store.clear());
+      }),
+    getMeta: (key) => request(META, "readonly", (meta) => meta.get(key) as IDBRequest<unknown>),
+    setMeta: async (key, value) => {
+      await request(META, "readwrite", (meta) => meta.put(value, key));
+    },
+    loadBodyTokens: (batchSize = DEFAULT_TOKEN_BATCH) => tokenBatches(batchSize),
+    putBodies: (list) =>
+      transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", ([tokens, texts]) => {
+        list.forEach(({ key, tokens: words, text, attachments }) => {
+          tokens?.put({ key, tokens: words.join(" "), attachments });
+          texts?.put({ key, text });
+        });
+      }),
+    deleteBodies: (keys) =>
+      transaction([BODY_TOKENS, BODY_TEXTS], "readwrite", (stores) => {
+        keys.forEach((key) => {
+          stores.forEach((store) => store.delete(key));
+        });
+      }),
+    getBodyTexts: async (keys) => {
+      const tx = (await database()).transaction(BODY_TEXTS, "readonly");
+      const store = tx.objectStore(BODY_TEXTS);
+      const rows = Promise.all(keys.map((key) => promised(store.get(key) as IDBRequest<TextRow | undefined>)));
+      await committed(tx);
+      return new Map((await rows).filter((row) => row !== undefined).map(({ key, text }) => [key, text]));
+    },
+  };
+};
+
+/** storage.session is wiped when Thunderbird quits, so a marker there identifies the session. */
+export const createSessionMarker = (sessionStorage: StorageArea | undefined): SessionMarker => ({
+  isCurrent: async () => Boolean(sessionStorage && (await sessionStorage.get(SESSION_KEY))[SESSION_KEY]),
+  claim: async () => {
+    await sessionStorage?.set({ [SESSION_KEY]: true });
+  },
+});

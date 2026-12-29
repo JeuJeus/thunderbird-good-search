@@ -9,6 +9,13 @@ updates:
     groups:
       dev-dependencies:
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint supports TypeScript up to 6.0; TypeScript 7 (the native port) lacks the API it uses.
+      - dependency-name: typescript
+        versions: [">=6.1"]
+      # Node's types follow the oldest Node version CI tests (22), not the newest.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     commit-message:
       prefix: deps
 

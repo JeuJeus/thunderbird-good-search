@@ -1,0 +1,199 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  createSearchEndpoint,
+  searchRequest,
+  DEFAULT_LIMIT,
+  MAX_LIMIT,
+  MAX_QUERY_LENGTH,
+  type HeaderSource,
+  type TextSource,
+} from "../../src/background/endpoint.ts";
+import { createMessageIndex, type MessageIndex } from "../../src/background/message-index.ts";
+import { createBodyIndex, tokenize } from "../../src/core/body-index.ts";
+import { cell } from "../../src/core/cell.ts";
+import type { MessageRecord } from "../../src/core/record.ts";
+import type { BackgroundMessage, IndexState } from "../../src/protocol.ts";
+import type { Port } from "../../src/thunderbird.ts";
+import { event } from "../fakes/thunderbird.ts";
+import { messageRecord, must } from "../fakes/records.ts";
+import { recorder } from "../fakes/recorder.ts";
+
+const rec = (id: number, subject: string, fields: Partial<MessageRecord> = {}): MessageRecord =>
+  messageRecord({ id, subject, author: "Ann", folder: "INBOX", folderId: "f", date: id, ...fields });
+
+const tick = (ms?: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** A port that records what the endpoint posts; once `disconnect` is called, posting throws. */
+const fakePort = () => {
+  const sent = recorder<BackgroundMessage>();
+  const gone = cell(false);
+  const onMessage = event<[unknown]>();
+  const onDisconnect = event();
+  const port: Port = {
+    name: "search",
+    postMessage: (message) => {
+      if (gone.get()) throw new Error("Attempt to postMessage on disconnected port");
+      sent.add(message as BackgroundMessage);
+    },
+    onMessage,
+    onDisconnect,
+  };
+  return {
+    port,
+    sent: () => sent.all(),
+    ask: (message: unknown) => onMessage.fire(message),
+    disconnect: async () => {
+      gone.set(true);
+      await onDisconnect.fire();
+    },
+  };
+};
+
+const repliesOf = <T extends BackgroundMessage["type"]>(
+  sent: readonly BackgroundMessage[],
+  type: T,
+): readonly Extract<BackgroundMessage, { readonly type: T }>[] =>
+  sent.filter((message): message is Extract<BackgroundMessage, { readonly type: T }> => message.type === type);
+
+const fakeService = (records: readonly MessageRecord[]) => {
+  const index = createMessageIndex();
+  index.upsert(records);
+  const state = cell<IndexState>("ready");
+  const subscribers = cell<ReadonlySet<() => void>>(new Set());
+  const service: HeaderSource & { readonly index: MessageIndex } = {
+    index,
+    status: () => ({ state: state.get(), messages: index.size(), foldersDone: 1, foldersTotal: 1 }),
+    subscribe: (fn) => {
+      subscribers.update((all) => new Set([...all, fn]));
+      return () => {
+        subscribers.update((all) => new Set([...all].filter((other) => other !== fn)));
+      };
+    },
+  };
+  return { service, state, subscribers: () => [...subscribers.get()] };
+};
+
+test("answers a search with plain results, echoing the sequence number", async () => {
+  const { service } = fakeService([rec(1, "invoice"), rec(2, "other")]);
+  const { port, sent, ask } = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve() }).connect(port);
+  await ask({ type: "search", query: "inv", seq: 3 });
+  await tick();
+  const reply = must(repliesOf(sent(), "results")[0]);
+  assert.equal(reply.seq, 3);
+  assert.equal(reply.total, 1);
+  assert.deepEqual(must(reply.results[0]).record.id, 1);
+  assert.deepEqual(must(reply.results[0]).highlights, { subject: [0, 1, 2] });
+  assert.equal(reply.status.state, "ready");
+});
+
+test("pushes status updates while connected and stops after disconnect", async () => {
+  const { service, state, subscribers } = fakeService([]);
+  const { port, sent, disconnect } = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve() }).connect(port);
+  assert.equal(subscribers().length, 1);
+  state.set("indexing");
+  must(subscribers()[0])();
+  assert.equal(must(repliesOf(sent(), "status").at(-1)).status.state, "indexing");
+  await disconnect();
+  assert.equal(subscribers().length, 0);
+});
+
+test("with a body index, results that matched in the text carry a snippet", async () => {
+  const { service } = fakeService([
+    rec(1, "order", { headerMessageId: "m1" }),
+    rec(2, "radon", { headerMessageId: "m2" }),
+  ]);
+  const index = createBodyIndex();
+  index.addAll([["m1", tokenize("your radon regard")]]);
+  const bodies: TextSource = {
+    index,
+    status: () => ({ state: "indexing", done: 1, total: 2 }),
+    subscribe: () => () => undefined,
+    snippets: (results) =>
+      Promise.resolve(
+        new Map(
+          results
+            .filter((r) => r.bodyTerms.length)
+            .map((r) => [r.record.id, { text: "your radon regard", positions: [5] }] as const),
+        ),
+      ),
+  };
+  const { port, sent, ask } = fakePort();
+  createSearchEndpoint({ service, bodies, ready: Promise.resolve() }).connect(port);
+  await ask({ type: "search", query: "radon", seq: 1 });
+  await tick();
+  const reply = must(repliesOf(sent(), "results")[0]);
+  assert.deepEqual(
+    reply.results.map((r) => r.record.id),
+    [2, 1],
+  );
+  assert.equal(must(reply.results[0]).snippet, undefined);
+  assert.deepEqual(must(reply.results[1]).snippet, { text: "your radon regard", positions: [5] });
+  assert.deepEqual(reply.status.text, { state: "indexing", done: 1, total: 2 });
+  assert.equal(reply.query, "radon");
+});
+
+test("nothing is posted to a port after it disconnects", async () => {
+  const { service, subscribers } = fakeService([rec(1, "invoice")]);
+  const { port, sent, ask, disconnect } = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve(), statusThrottleMs: 5 }).connect(port);
+  must(subscribers()[0])();
+  const asked = ask({ type: "search", query: "inv", seq: 1 });
+  await disconnect();
+  await asked;
+  await tick(20);
+  assert.deepEqual(sent(), []);
+});
+
+test("searchRequest replaces malformed values and clamps the limit", () => {
+  assert.deepEqual(searchRequest({ query: "inv", limit: 10 }), { query: "inv", limit: 10 });
+  assert.deepEqual(searchRequest({ query: 42, limit: "10" }), { query: "", limit: DEFAULT_LIMIT });
+  assert.equal(searchRequest({ limit: 1e9 }).limit, MAX_LIMIT);
+  assert.equal(searchRequest({ limit: -3 }).limit, 1);
+  assert.equal(searchRequest({ query: "x".repeat(5000) }).query.length, MAX_QUERY_LENGTH);
+});
+
+test("a malformed search is answered instead of crashing the handler", async () => {
+  const { service } = fakeService([rec(1, "invoice")]);
+  const { port, sent, ask } = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve() }).connect(port);
+  await ask({ type: "search", query: { evil: true }, seq: 1 });
+  await tick();
+  assert.equal(must(repliesOf(sent(), "results")[0]).total, 1);
+});
+
+test("answers a suggestion request for the word at the cursor, from the index's values", async () => {
+  const { service } = fakeService([rec(1, "x", { author: "Ann <ann@example.com>" })]);
+  const { port, sent, ask } = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve() }).connect(port);
+  await ask({ type: "suggest", query: "from:an inv", cursor: 7, seq: 4 });
+  await tick();
+  const reply = must(repliesOf(sent(), "suggestions")[0]);
+  assert.equal(reply.seq, 4);
+  assert.deepEqual([reply.start, reply.end], [0, 7]);
+  assert.deepEqual(
+    reply.items.map((i) => i.insert),
+    ["from:ann@example.com "],
+  );
+});
+
+test("the suggestion vocabulary follows index changes, rebuilt after answering", async () => {
+  const { service } = fakeService([rec(1, "x", { author: "Ann <ann@example.com>" })]);
+  const { port, sent, ask } = fakePort();
+  createSearchEndpoint({ service, ready: Promise.resolve(), vocabularyRefreshMs: 0 }).connect(port);
+  const suggestions = async (seq: number): Promise<readonly string[]> => {
+    await ask({ type: "suggest", query: "from:bea", seq });
+    await tick();
+    await tick();
+    return must(repliesOf(sent(), "suggestions").at(-1)).items.map((i) => i.insert);
+  };
+  await suggestions(1);
+  service.index.upsert([rec(2, "y", { author: "Bea <bea@example.com>" })]);
+  assert.deepEqual(await suggestions(2), [], "the old vocabulary answers at once");
+  assert.deepEqual(await suggestions(3), ["from:bea@example.com "]);
+});

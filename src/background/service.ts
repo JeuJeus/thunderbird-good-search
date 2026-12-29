@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Keeps the search index complete and current: loads it, crawls what is missing,
+// follows Thunderbird's change events, and persists everything to `store` so the
+// index survives the background page being suspended.
+//
+// Thunderbird's message ids are only valid for one session. `session` tells
+// whether the stored index belongs to the current session; if not, it is
+// discarded and rebuilt.
+
+import { cell } from "../core/cell.ts";
+import { folderPath, toRecord, type MessageRecord, type Place } from "../core/record.ts";
+import type { HeaderStatus, IndexState } from "../protocol.ts";
+import type { MessageHeader, MessageList, Messenger } from "../thunderbird.ts";
+import { createQueue } from "./async.ts";
+import { createEmitter } from "./emitter.ts";
+import { crawl, pagesOf, type CrawlProgress } from "./indexer.ts";
+import { createMessageIndex, type MessageIndex } from "./message-index.ts";
+import type { SessionMarker, Store } from "./store.ts";
+import type { Log } from "./labels.ts";
+
+const DONE_FOLDERS = "doneFolders";
+
+const idsOf = (headers: readonly MessageHeader[]): readonly number[] => headers.map((header) => header.id);
+
+const sameValue = (a: unknown, b: unknown): boolean =>
+  a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => item === b[i]));
+
+/** Whether `labeled` adds nothing to `record` that it does not have already. */
+const sameLabels = (record: MessageRecord, labeled: MessageRecord): boolean =>
+  (Object.keys(labeled) as (keyof MessageRecord)[]).every((key) => sameValue(record[key], labeled[key]));
+
+/** The stored ids of the crawled folders, whatever was stored. */
+const folderIdsFrom = (stored: unknown): readonly string[] =>
+  Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+
+export interface IndexService {
+  readonly index: MessageIndex;
+  readonly status: () => HeaderStatus;
+  readonly subscribe: (fn: (status: HeaderStatus) => void) => () => void;
+  /** Register event listeners. Call synchronously at the top level of the background script. */
+  readonly register: () => void;
+  /**
+   * Apply a change of `includes`: drop the messages it now rejects right away,
+   * then crawl everything again to pick up the ones it now accepts.
+   */
+  readonly refilter: () => Promise<void>;
+  /** Drop messages that turned out to be gone (see open.ts messageExists). */
+  readonly forget: (ids: readonly number[]) => Promise<void>;
+  /**
+   * Apply a change of `label` to the indexed messages it changes. In memory
+   * only: stored records are labeled again when they are loaded.
+   */
+  readonly relabel: () => Promise<void>;
+  /** Load the stored index; resolves once it is searchable. Crawling goes on in the background. */
+  readonly start: () => Promise<void>;
+  /** Resolves when no crawl is running. */
+  readonly idle: () => Promise<void>;
+}
+
+export interface IndexServiceOptions {
+  readonly api: Pick<Messenger, "messages" | "folders">;
+  readonly store: Store;
+  readonly session: SessionMarker;
+  readonly index?: MessageIndex;
+  /** Whether messages of a folder are indexed at all; call refilter() when it changes. */
+  readonly includes?: (place: Place) => boolean;
+  /** The record with what headers lack added (the account name); call relabel() when that changes. */
+  readonly label?: (record: MessageRecord) => MessageRecord;
+  readonly log?: Log;
+}
+
+interface ServiceState {
+  readonly state: IndexState;
+  readonly progress: CrawlProgress;
+  readonly doneFolders: ReadonlySet<string>;
+  readonly crawling: Promise<void>;
+  readonly resyncWanted: boolean;
+}
+
+export const createIndexService = ({
+  api,
+  store,
+  session,
+  index = createMessageIndex(),
+  includes = () => true,
+  label = (record) => record,
+  log = console.warn,
+}: IndexServiceOptions): IndexService => {
+  const serially = createQueue();
+  const changes = createEmitter<HeaderStatus>();
+  const service = cell<ServiceState>({
+    state: "loading",
+    progress: { foldersDone: 0, foldersTotal: 0 },
+    doneFolders: new Set(),
+    crawling: Promise.resolve(),
+    resyncWanted: false,
+  });
+  const change = (changed: Partial<ServiceState>): void => {
+    service.update((current) => ({ ...current, ...changed }));
+  };
+
+  const status = (): HeaderStatus => ({
+    state: service.get().state,
+    messages: index.size(),
+    ...service.get().progress,
+  });
+  const notify = (): void => {
+    changes.emit(status());
+  };
+
+  const upsert = (all: readonly MessageRecord[]): Promise<void> =>
+    serially(async () => {
+      const records = all.filter(includes).map(label);
+      index.upsert(records);
+      await store.putAll(records);
+      notify();
+    });
+
+  const remove = (ids: readonly number[]): Promise<void> =>
+    serially(async () => {
+      index.remove(ids);
+      await store.deleteIds(ids);
+      notify();
+    });
+
+  const forEachPage = async (
+    messageList: MessageList,
+    fn: (page: readonly MessageHeader[]) => Promise<void>,
+  ): Promise<void> => {
+    for await (const page of pagesOf(api, messageList)) await fn(page);
+  };
+
+  const markFolderDone = (folderId: string): Promise<void> =>
+    serially(async () => {
+      const doneFolders = new Set([...service.get().doneFolders, folderId]);
+      change({ doneFolders });
+      await store.setMeta(DONE_FOLDERS, [...doneFolders]);
+    });
+
+  const runCrawl = async ({ full }: { readonly full: boolean }): Promise<void> => {
+    change({ state: "indexing" });
+    // The ids of the messages crawled, page by page.
+    const seen = cell<readonly (readonly number[])[]>([]);
+    if (full) {
+      change({ doneFolders: new Set() });
+      await serially(() => store.setMeta(DONE_FOLDERS, []));
+    }
+    await crawl({
+      api,
+      skip: (folderId) => service.get().doneFolders.has(folderId),
+      include: (folder) => includes({ accountId: folder.accountId, folder: folderPath(folder.path) }),
+      onPage: async (records) => {
+        seen.update((pages) => [...pages, records.map((record) => record.id)]);
+        await upsert(records);
+      },
+      onFolderDone: markFolderDone,
+      onProgress: (progress) => {
+        change({ progress });
+        notify();
+      },
+      onError: (folderId, error) => {
+        log(`[good-search] could not index folder ${folderId}:`, error);
+      },
+    });
+    if (full) await remove(index.idsExcept(new Set(seen.get().flat())));
+  };
+
+  /** Crawl again, fully, as long as a resync was asked for while crawling. */
+  const resyncWhileWanted = async (): Promise<void> => {
+    if (!service.get().resyncWanted) return;
+    change({ resyncWanted: false });
+    await runCrawl({ full: true });
+    await resyncWhileWanted();
+  };
+
+  const startCrawl = (options: { readonly full: boolean }): Promise<void> => {
+    const crawling = service
+      .get()
+      .crawling.then(() => runCrawl(options))
+      .catch((error: unknown) => {
+        log("[good-search] indexing failed:", error);
+      })
+      .then(resyncWhileWanted)
+      .finally(() => {
+        change({ state: "ready" });
+        notify();
+      });
+    change({ crawling });
+    return crawling;
+  };
+
+  const resync = (): void => {
+    if (service.get().state === "indexing") change({ resyncWanted: true });
+    else void startCrawl({ full: true });
+  };
+
+  const loaded = Promise.withResolvers<undefined>();
+  const ready = loaded.promise;
+
+  /** Start from scratch: forget what is stored and claim the store for this session. */
+  const reset = async (): Promise<void> => {
+    index.remove(index.idsExcept(new Set()));
+    change({ doneFolders: new Set() });
+    await store.clear();
+    await session.claim();
+  };
+
+  /** Load the stored index, or start from scratch if it belongs to another session. */
+  const loadStored = async (): Promise<void> => {
+    if (!(await session.isCurrent())) {
+      await reset();
+      return;
+    }
+    index.upsert((await store.loadAll()).map(label));
+    change({ doneFolders: new Set(folderIdsFrom(await store.getMeta(DONE_FOLDERS))) });
+  };
+
+  /**
+   * Load the stored index if it belongs to this session. If the store cannot be
+   * read, start over rather than leave every handler waiting for a load that never ends.
+   */
+  const load = (): Promise<void> =>
+    serially(async () => {
+      try {
+        await loadStored();
+      } catch (error) {
+        log("[good-search] could not load the stored index, rebuilding it:", error);
+        await reset().catch((resetError: unknown) => {
+          log("[good-search] could not clear the stored index:", resetError);
+        });
+      }
+      notify();
+    });
+
+  const upsertPage = (page: readonly MessageHeader[]): Promise<void> => upsert(page.map(toRecord));
+
+  const handlers = {
+    newMail: (_folder: unknown, messageList: MessageList) => forEachPage(messageList, upsertPage),
+    copied: (_original: MessageList, copied: MessageList) => forEachPage(copied, upsertPage),
+    // The moved copies first: a Message-ID never has no record in between, so its text is kept.
+    moved: async (original: MessageList, moved: MessageList) => {
+      const kept = cell<ReadonlySet<number>>(new Set());
+      await forEachPage(moved, (page) => {
+        kept.update((ids) => new Set([...ids, ...idsOf(page)]));
+        return upsertPage(page);
+      });
+      await forEachPage(original, (page) => remove(idsOf(page).filter((id) => !kept.get().has(id))));
+    },
+    deleted: (messageList: MessageList) => forEachPage(messageList, (page) => remove(idsOf(page))),
+    updated: (message: MessageHeader) => upsert([toRecord(message)]),
+    foldersChanged: () => {
+      resync();
+    },
+  };
+
+  /** Run a handler once the stored index is loaded. */
+  const afterLoad =
+    <A extends readonly unknown[]>(handler: (...args: A) => unknown) =>
+    async (...args: A): Promise<void> => {
+      await ready;
+      try {
+        await handler(...args);
+      } catch (error) {
+        log("[good-search] could not apply a change:", error);
+      }
+    };
+
+  /** Wait for the crawl that is running, and for any started meanwhile. */
+  const idle = async (): Promise<void> => {
+    const current = service.get().crawling;
+    await current;
+    if (current !== service.get().crawling) await idle();
+  };
+
+  return {
+    index,
+    status,
+    subscribe: changes.subscribe,
+    register() {
+      const { messages, folders } = api;
+      messages.onNewMailReceived.addListener(afterLoad(handlers.newMail));
+      messages.onCopied.addListener(afterLoad(handlers.copied));
+      messages.onMoved.addListener(afterLoad(handlers.moved));
+      messages.onDeleted.addListener(afterLoad(handlers.deleted));
+      messages.onUpdated.addListener(afterLoad(handlers.updated));
+      [folders.onCreated, folders.onRenamed, folders.onMoved, folders.onDeleted].forEach((event) => {
+        event.addListener(afterLoad(handlers.foldersChanged));
+      });
+    },
+    async refilter() {
+      await ready;
+      const rejected = index
+        .snapshot()
+        .entries.filter(({ record }) => !includes(record))
+        .map(({ record }) => record.id);
+      if (rejected.length) await remove(rejected);
+      resync();
+    },
+    async forget(ids) {
+      await ready;
+      await remove(ids);
+    },
+    async relabel() {
+      await ready;
+      await serially(() => {
+        const relabeled = index
+          .snapshot()
+          .entries.map(({ record }) => [record, label(record)] as const)
+          .filter(([record, labeled]) => !sameLabels(record, labeled))
+          .map(([, labeled]) => labeled);
+        index.upsert(relabeled);
+        if (relabeled.length) notify();
+      });
+    },
+    async start() {
+      await load();
+      loaded.resolve(undefined);
+      void startCrawl({ full: false });
+    },
+    idle,
+  };
+};
