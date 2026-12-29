@@ -173,10 +173,10 @@ const resultRow = (hit: ResultItem, index: number, now: number): HTMLLIElement =
     select(index, { scroll: false });
   });
   row.addEventListener("click", () => {
-    void open(index, resolveOpenMode(null, state.get().openMode));
+    tryOpen(index, resolveOpenMode(null, state.get().openMode));
   });
   row.addEventListener("auxclick", (event) => {
-    if (event.button === MIDDLE_BUTTON) void open(index, resolveOpenMode("tab", state.get().openMode));
+    if (event.button === MIDDLE_BUTTON) tryOpen(index, resolveOpenMode("tab", state.get().openMode));
   });
   return row;
 };
@@ -311,6 +311,13 @@ const open = async (index: number, mode: OpenMode): Promise<void> => {
   }
 };
 
+/** Open a result; a failed request is logged, not left unhandled. */
+const tryOpen = (index: number, mode: OpenMode): void => {
+  open(index, mode).catch((error: unknown) => {
+    console.warn("[good-search] could not open the message:", error);
+  });
+};
+
 const close = (): void => {
   api.runtime.sendMessage({ type: "close" }).catch(() => {
     window.close();
@@ -403,7 +410,7 @@ const perform = (action: KeyAction): void => {
       select(moveSelection(selected, action.delta, results.length));
       return;
     case "open":
-      void open(selected, action.mode);
+      tryOpen(selected, action.mode);
       return;
     case "close":
       close();
