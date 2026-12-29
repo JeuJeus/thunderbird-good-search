@@ -74,15 +74,17 @@ Per account and folder (inherited by subfolders):
 
 ```sh
 npm install
-npm run check          # lint, format check, tests (as CI)
+npm run check          # type check, lint, format check, tests (as CI)
 npm run format         # apply Prettier
-./scripts/build.sh     # -> dist/good-search-<version>.xpi
+npm run build          # -> build/ (compiled add-on) and dist/good-search-<version>.xpi
 npm run screenshot     # -> docs/screenshot.png, from dummy mail (needs Chromium)
 ```
 
-Needs Node 22+. To debug, open **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `src/manifest.json`; **Inspect** opens the background console, **Reload** applies changes.
+- Written in strict TypeScript; Node 22.18+ runs the tests directly, `tsc` compiles `src/` into `build/` (readable JavaScript, nothing bundled or minified).
+- Lint limits: complexity, magic numbers, short names, and a functional style (no `let`, no mutation); the few modules that change data in place for speed are listed in `eslint.config.ts`.
+- To debug, run `npm run build`, then **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `build/manifest.json`; **Inspect** opens the background console. After a change, build again and **Reload**.
 
-Code: `src/core/` pure logic (matching, query language, ranking), `src/background/` index and Thunderbird APIs, `src/popup/` and `src/options/` the UI.
+Code: `src/core/` pure logic (matching, query language, ranking), `src/background/` index and Thunderbird APIs, `src/popup/` and `src/options/` the UI, `src/thunderbird.ts` the typed Thunderbird API.
 
 ## License
 

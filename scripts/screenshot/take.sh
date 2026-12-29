@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Render the popup with the dummy mail in data.js into docs/screenshot.png.
+# Render the popup with the dummy mail in data.ts into docs/screenshot.png.
 # Needs python3 and Chromium or Chrome (set CHROME to its path if not on PATH).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 chrome="${CHROME:-$(command -v chromium || command -v chromium-browser || command -v google-chrome)}"
 port="${PORT:-18431}"
-python3 -m http.server "$port" --bind 127.0.0.1 --directory "$root" >/dev/null 2>&1 &
+out="$root/.screenshot"
+rm -rf "$out"
+"$root/node_modules/.bin/tsc" -p "$root/tsconfig.screenshot.json"
+cp "$root/scripts/screenshot/index.html" "$out/scripts/screenshot/"
+cp "$root/src/popup/popup.css" "$out/src/popup/"
+python3 -m http.server "$port" --bind 127.0.0.1 --directory "$out" >/dev/null 2>&1 &
 server=$!
 trap 'kill $server' EXIT
 sleep 1

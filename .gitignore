@@ -10,7 +10,9 @@ out/
 CLAUDE.local.md
 
 # Build output
+build/
 dist/
+.screenshot/
 
 # Dependencies
 node_modules/

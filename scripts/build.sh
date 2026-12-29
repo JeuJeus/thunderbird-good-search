@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Package the extension in src/ into dist/good-search-<version>.xpi
+# Compile src/ into build/ (TypeScript to JavaScript, static files copied as they are),
+# then package build/ into dist/good-search-<version>.xpi.
+# The XPI holds plain, unminified JavaScript: what tsc emits, nothing bundled.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$root/src/manifest.json")"
-mkdir -p "$root/dist"
+cd "$root"
+rm -rf build
+./node_modules/.bin/tsc -p tsconfig.build.json
+# Everything in src/ that is not TypeScript ships as it is: manifest, pages, styles, icons.
+(cd src && find . -type f ! -name '*.ts' ! -name '.*' -exec cp --parents {} ../build/ \;)
+
+version="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' build/manifest.json)"
+mkdir -p dist
 out="$root/dist/good-search-$version.xpi"
 rm -f "$out"
-# Leave out dotfiles at any depth (.DS_Store, editor swap files, ...).
-(cd "$root/src" && zip -qr -X "$out" . -x '.*' '*/.*')
+(cd build && zip -qr -X "$out" . -x '.*' '*/.*')
 echo "$out"

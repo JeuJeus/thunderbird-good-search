@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Keeps the body index (core/body-index.ts) complete: loads the stored words
+// of every message text, reads the text of the messages the header index has
+// but the body index lacks (newest first, a few at a time, so Thunderbird stays
+// responsive), and drops texts whose message is gone. Texts are keyed by the
+// Message-ID header, so they survive Thunderbird restarts: only new mail has
+// to be read again. Texts stored before attachments were recorded are read
+// once more, after all unread messages.
+//
+// It follows every record of the header index (~100k) as it changes, in Maps
+// and Sets changed in place (see eslint.config.ts).
+
+import { cell } from "../core/cell.ts";
+import { createBodyIndex, tokenize, type BodyIndex, type IndexEntry } from "../core/body-index.ts";
+import type { Highlighted } from "../core/display.ts";
+import { normalize } from "../core/normalize.ts";
+import type { MessageRecord } from "../core/record.ts";
+import type { SearchResult } from "../core/search.ts";
+import { snippet } from "../core/snippet.ts";
+import type { HeaderStatus, IndexState, TextStatus } from "../protocol.ts";
+import type { Messenger } from "../thunderbird.ts";
+import { mapLimit, sleep, withTimeout } from "./async.ts";
+import { readMessage, type MessageText } from "./body-text.ts";
+import { createEmitter } from "./emitter.ts";
+import type { Log } from "./labels.ts";
+import type { IndexChange, MessageIndex } from "./message-index.ts";
+import type { StoredBody, StoredTokens, Store } from "./store.ts";
+
+const MAX_STORED_TEXT = 20_000;
+/** Texts kept in memory for snippets, normalized: typing on shows mostly the same results. */
+const SNIPPET_CACHE_SIZE = 200;
+const MS_PER_SECOND = 1000;
+const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_BATCH_SIZE = 20;
+const DEFAULT_PAUSE_MS = 25;
+
+/** Reading one message may hang (e.g. IMAP); give up on it after this long. */
+export const READ_TIMEOUT_MS = 30_000;
+
+/** A stored or freshly read text as the body index takes it. */
+const indexEntry = ({ key, tokens, attachments }: StoredTokens): IndexEntry =>
+  attachments ? [key, tokens, attachments] : [key, tokens];
+
+interface SnippetText {
+  readonly text: string;
+  readonly norm: string;
+}
+
+/** What the text service needs of the index service (background/service.ts). */
+export interface HeaderService {
+  readonly index: Pick<MessageIndex, "snapshot" | "subscribe">;
+  readonly status: () => HeaderStatus;
+  readonly subscribe: (fn: () => void) => () => void;
+}
+
+export interface BodyService {
+  readonly index: BodyIndex;
+  readonly status: () => TextStatus;
+  readonly subscribe: (fn: (status: TextStatus) => void) => () => void;
+  /**
+   * Load the stored texts; resolves once they are loaded. Then read the missing
+   * ones in the background, now and whenever the headers change (see idle()).
+   * Loading goes batch by batch, yielding in between, so searches are answered meanwhile.
+   */
+  readonly start: () => Promise<void>;
+  /** Apply a change of `readsText`: forget the texts it now rejects, read the ones it now accepts. */
+  readonly refilter: () => Promise<void>;
+  /** Resolves when no text is being read. */
+  readonly idle: () => Promise<void>;
+  /** Snippets of the texts of `results` that matched there, by record id. */
+  readonly snippets: (results: readonly SearchResult[]) => Promise<ReadonlyMap<number, Highlighted>>;
+}
+
+export interface BodyServiceOptions {
+  readonly api: Pick<Messenger, "messages" | "messengerUtilities">;
+  readonly store: Store;
+  /** The index service: its index and status. */
+  readonly headers: HeaderService;
+  readonly index?: BodyIndex;
+  /** Whether the text of a record's message may be read (the user can exclude folders); call refilter() when it changes. */
+  readonly readsText?: (record: MessageRecord) => boolean;
+  readonly extract?: (id: number) => Promise<MessageText>;
+  readonly concurrency?: number;
+  readonly batchSize?: number;
+  readonly pauseMs?: number;
+  readonly readTimeoutMs?: number;
+  readonly log?: Log;
+  readonly info?: (message: string) => void;
+}
+
+export const createBodyService = ({
+  api,
+  store,
+  headers,
+  index = createBodyIndex(),
+  readsText = () => true,
+  extract = (id) => readMessage(api, id),
+  concurrency = DEFAULT_CONCURRENCY,
+  batchSize = DEFAULT_BATCH_SIZE,
+  pauseMs = DEFAULT_PAUSE_MS,
+  readTimeoutMs = READ_TIMEOUT_MS,
+  log = console.warn,
+  info = console.info,
+}: BodyServiceOptions): BodyService => {
+  const changes = createEmitter<TextStatus>();
+  const failed = new Set<number>();
+  let state: IndexState = "loading";
+  let progress = { done: 0, total: 0 };
+  let running: Promise<void> | null = null;
+  // Asked to read again while reading: changes across awaits, so a cell.
+  const again = cell(false);
+  // Whether texts may be orphaned that only a full look at the header index finds
+  // (stored ones whose message was deleted while Thunderbird was closed).
+  let fullCleanUp = true;
+
+  // Message-ID -> text, least recently used first.
+  const snippetTexts = new Map<string, SnippetText>();
+  const forgetTexts = (keys: readonly string[]): void => {
+    keys.forEach((key) => snippetTexts.delete(key));
+  };
+  const rememberText = (key: string, entry: SnippetText): void => {
+    snippetTexts.delete(key);
+    snippetTexts.set(key, entry);
+    const oldest = snippetTexts.keys().next();
+    if (snippetTexts.size > SNIPPET_CACHE_SIZE && !oldest.done) snippetTexts.delete(oldest.value);
+  };
+
+  /** The texts of `keys` that are stored. */
+  const textsOf = async (keys: readonly string[]): Promise<ReadonlyMap<string, SnippetText>> => {
+    const missing = keys.filter((key) => !snippetTexts.has(key));
+    const loaded = missing.length ? await store.getBodyTexts(missing) : new Map<string, string>();
+    const textOf = (key: string): SnippetText | null => {
+      const cached = snippetTexts.get(key);
+      if (cached) return cached;
+      const text = loaded.get(key);
+      return text === undefined ? null : { text, norm: normalize(text) };
+    };
+    const texts = new Map<string, SnippetText>();
+    for (const key of keys) {
+      const entry = textOf(key);
+      if (!entry) continue;
+      rememberText(key, entry);
+      texts.set(key, entry);
+    }
+    return texts;
+  };
+
+  /** Drop texts from the index and the store. */
+  const dropTexts = async (keys: readonly string[]): Promise<void> => {
+    index.removeAll(keys);
+    forgetTexts(keys);
+    await store.deleteBodies(keys);
+  };
+
+  const status = (): TextStatus => ({ state, ...progress });
+  const notify = (): void => {
+    changes.emit(status());
+  };
+
+  const keyOf = (record: MessageRecord): string => record.headerMessageId;
+
+  // What the header index holds, kept up to date from its changes instead of
+  // scanning it on every change: the records whose text may be read
+  // (`wanted`), by id and by Message-ID, and the Message-IDs that may still need
+  // reading (`pending`; checked again when read, so it may hold too many).
+  const wanted = new Map<number, MessageRecord>();
+  const idsByKey = new Map<string, Set<number>>();
+  const pending = new Set<string>();
+  // Message-IDs that lost their last wanted record: their texts may be gone.
+  const orphans = new Set<string>();
+
+  const isWanted = (record: MessageRecord): boolean =>
+    Boolean(keyOf(record)) && !record.headersOnly && readsText(record);
+  const needsRead = (key: string): boolean => !index.has(key) || index.isStale(key);
+
+  const unwant = (id: number): void => {
+    const record = wanted.get(id);
+    if (!record) return;
+    wanted.delete(id);
+    const key = keyOf(record);
+    const ids = idsByKey.get(key);
+    ids?.delete(id);
+    if (ids?.size) return;
+    idsByKey.delete(key);
+    orphans.add(key);
+  };
+
+  const track = (record: MessageRecord): void => {
+    unwant(record.id);
+    if (!isWanted(record)) return;
+    const key = keyOf(record);
+    wanted.set(record.id, record);
+    const ids = idsByKey.get(key) ?? new Set<number>();
+    ids.add(record.id);
+    idsByKey.set(key, ids);
+    orphans.delete(key);
+    if (needsRead(key)) pending.add(key);
+  };
+
+  const followHeaders = ({ upserted, removed }: IndexChange): void => {
+    upserted.forEach(track);
+    removed.forEach(unwant);
+  };
+
+  /** Track every record of the header index from scratch: at start, and when `readsText` changes. */
+  const trackAll = (): void => {
+    [...wanted.keys()].forEach(unwant);
+    orphans.clear();
+    headers.index.snapshot().entries.forEach(({ record }) => {
+      track(record);
+    });
+  };
+
+  /** The record to read for a pending Message-ID, if it needs reading: any of its messages not failed this session. */
+  const recordToRead = (key: string): MessageRecord | undefined => {
+    const ids = idsByKey.get(key);
+    if (!ids || !needsRead(key)) return undefined;
+    const id = [...ids].find((candidate) => !failed.has(candidate));
+    return id === undefined ? undefined : wanted.get(id);
+  };
+
+  /** Messages whose text is missing, then those stored without attachments; each newest first, one per Message-ID. */
+  const missing = (): readonly MessageRecord[] => {
+    const keys = [...pending];
+    pending.clear();
+    const todo = keys
+      .map((key) => ({ key, record: recordToRead(key) }))
+      .filter((item): item is { key: string; record: MessageRecord } => item.record !== undefined);
+    const newestFirst = (a: MessageRecord, b: MessageRecord): number => b.date - a.date;
+    const unread = todo.filter(({ key }) => !index.has(key)).map(({ record }) => record);
+    const stale = todo.filter(({ key }) => index.has(key)).map(({ record }) => record);
+    return [...unread.sort(newestFirst), ...stale.sort(newestFirst)];
+  };
+
+  const read = async (record: MessageRecord): Promise<StoredBody | null> => {
+    try {
+      const { text: full, attachments } = await withTimeout(extract(record.id), readTimeoutMs);
+      const text = full.slice(0, MAX_STORED_TEXT);
+      return { key: keyOf(record), tokens: tokenize(text), text, attachments };
+    } catch (error) {
+      failed.add(record.id);
+      // Another message with the same Message-ID may still be readable.
+      pending.add(keyOf(record));
+      log(`[good-search] could not read the text of message ${record.id}:`, error);
+      return null;
+    }
+  };
+
+  /**
+   * Once the header index is complete, forget the texts of messages that are
+   * gone: those that lost their last record since, or after a start or a
+   * change of `readsText`, every one the header index does not have.
+   */
+  const cleanUp = async (): Promise<void> => {
+    if (headers.status().state !== "ready") return;
+    const candidates = fullCleanUp ? index.keys() : [...orphans];
+    fullCleanUp = false;
+    orphans.clear();
+    const gone = candidates.filter((key) => !idsByKey.has(key) && index.has(key));
+    if (gone.length) await dropTexts(gone);
+  };
+
+  /** Read one batch of texts and store the ones still needed. */
+  const readBatch = async (batch: readonly MessageRecord[]): Promise<void> => {
+    const bodies = (await mapLimit(batch, concurrency, read)).filter((body) => body !== null);
+    const fresh = bodies.filter((body) => needsRead(body.key));
+    if (fresh.length === 0) return;
+    forgetTexts(fresh.map((body) => body.key));
+    await store.putBodies(fresh);
+    index.addAll(fresh.map(indexEntry));
+  };
+
+  const drain = async (): Promise<void> => {
+    const todo = missing();
+    progress = { done: idsByKey.size - todo.length, total: idsByKey.size };
+    if (todo.length) {
+      state = "indexing";
+      notify();
+      info(`[good-search] reading the text of ${todo.length} messages (${progress.done} of ${progress.total} done)`);
+    }
+    const started = Date.now();
+    for (let i = 0; i < todo.length; i += batchSize) {
+      const batch = todo.slice(i, i + batchSize);
+      await readBatch(batch);
+      progress = { ...progress, done: Math.min(progress.total, progress.done + batch.length) };
+      notify();
+      if (pauseMs) await sleep(pauseMs);
+    }
+    if (todo.length) {
+      const seconds = Math.round((Date.now() - started) / MS_PER_SECOND);
+      info(`[good-search] read ${todo.length} texts in ${seconds} s; ${failed.size} unreadable this session`);
+    }
+    await cleanUp();
+  };
+
+  /** Drain until nothing is pending and no new reading was asked for meanwhile. */
+  const drainAll = async (): Promise<void> => {
+    again.set(false);
+    await drain().catch((error: unknown) => {
+      log("[good-search] text indexing failed:", error);
+    });
+    if (again.get() || pending.size > 0) await drainAll();
+  };
+
+  /** Read what is missing; if called while reading, look again afterwards. */
+  const kick = (): Promise<void> => {
+    if (state === "loading") return Promise.resolve();
+    if (running) {
+      again.set(true);
+      return running;
+    }
+    running = drainAll().finally(() => {
+      running = null;
+      state = "ready";
+      notify();
+    });
+    return running;
+  };
+
+  /** Load the stored words of every text into the index. */
+  const loadStored = async (): Promise<void> => {
+    try {
+      for await (const batch of store.loadBodyTokens()) {
+        index.addAll(batch.map(indexEntry));
+        progress = { done: index.size(), total: 0 };
+        notify();
+        await sleep(0);
+      }
+    } catch (error) {
+      log("[good-search] could not load message texts:", error);
+    }
+  };
+
+  return {
+    index,
+    status,
+    subscribe: changes.subscribe,
+
+    async start() {
+      notify();
+      await loadStored();
+      state = "ready";
+      trackAll();
+      headers.index.subscribe(followHeaders);
+      headers.subscribe(() => void kick());
+      void kick();
+    },
+
+    async refilter() {
+      const keys = headers.index
+        .snapshot()
+        .entries.map(({ record }) => ({ key: keyOf(record), allowed: readsText(record) }))
+        .filter(({ key }) => key);
+      const allowed = new Set(keys.filter((item) => item.allowed).map(({ key }) => key));
+      const drop = [...new Set(keys.filter((item) => !item.allowed).map(({ key }) => key))].filter(
+        (key) => !allowed.has(key) && index.has(key),
+      );
+      if (drop.length) await dropTexts(drop);
+      trackAll();
+      fullCleanUp = true;
+      void kick();
+    },
+
+    async idle() {
+      while (running) await running;
+    },
+
+    async snippets(results) {
+      const matched = results.filter((result) => result.bodyTerms.length && keyOf(result.record));
+      if (matched.length === 0) return new Map();
+      const texts = await textsOf([...new Set(matched.map((result) => keyOf(result.record)))]);
+      const snippetOf = ({ record, bodyTerms }: SearchResult): Highlighted | null => {
+        const entry = texts.get(keyOf(record));
+        return entry ? snippet(entry.text, bodyTerms, undefined, entry.norm) : null;
+      };
+      return new Map(
+        matched.flatMap((result) => {
+          const found = snippetOf(result);
+          return found ? [[result.record.id, found] as const] : [];
+        }),
+      );
+    },
+  };
+};

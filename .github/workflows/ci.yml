@@ -28,6 +28,7 @@ jobs:
       - run: npm ci --ignore-scripts
       # Fail if any installed package lacks a valid npm registry signature.
       - run: npm audit signatures
+      - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
