@@ -126,6 +126,8 @@ export interface FakeApi {
   };
   /** Change what a folder holds from now on. */
   readonly replace: (folderId: string, messages: readonly FakeMessage[]) => void;
+  /** Change which folders there are from now on. */
+  readonly setFolders: (folders: readonly MailFolder[]) => void;
 }
 
 /** A fake of the folders and messages, `messages` by folder id, served `pageSize` per page. */
@@ -139,6 +141,7 @@ export const fakeApi = ({
   readonly pageSize?: number;
 }): FakeApi => {
   const lists = new Map<string, readonly (readonly MessageHeader[])[]>();
+  let currentFolders = folders;
   const inFolders = new Map(Object.entries(messages));
   let nextList = 0;
 
@@ -177,6 +180,9 @@ export const fakeApi = ({
     replace: (folderId, list) => {
       inFolders.set(folderId, list);
     },
+    setFolders: (list) => {
+      currentFolders = list;
+    },
     listed,
     textRequests,
     messengerUtilities: {
@@ -184,7 +190,7 @@ export const fakeApi = ({
     },
     paginate,
     folders: {
-      query: () => Promise.resolve(folders),
+      query: () => Promise.resolve(currentFolders),
       onCreated: event(),
       onRenamed: event(),
       onMoved: event(),

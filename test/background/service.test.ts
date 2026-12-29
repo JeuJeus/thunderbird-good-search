@@ -89,12 +89,12 @@ test("events that arrive while loading are applied after the load", async () => 
   assert.deepEqual(indexedIds(service), []);
 });
 
-test("folder changes trigger a full resync that drops vanished messages", async () => {
+test("a full resync drops vanished messages", async () => {
   const { service, api } = setup();
   await service.start();
   await service.idle();
   api.replace("INBOX", [header(1, inbox)]);
-  await api.folders.onRenamed.fire(work, work);
+  await service.refilter();
   await service.idle();
   assert.deepEqual(indexedIds(service), [1, 3]);
 });
@@ -120,9 +120,86 @@ test("a full resync keeps mail that arrives meanwhile and folders that fail to l
   await service.start();
   await service.idle();
   resyncing.set(true);
-  await api.folders.onRenamed.fire(work, work);
+  await service.refilter();
   await service.idle();
   assert.deepEqual(indexedIds(service), [1, 3, 5]);
+});
+
+const lists = folder("Lists", { path: "/Work/Lists" });
+
+/** INBOX, and Work with Lists inside it, all crawled. */
+const withSubfolder = async () => {
+  const api = fakeApi({
+    folders: [inbox, work, lists],
+    messages: { INBOX: [header(1, inbox)], Work: [header(3, work)], Lists: [header(4, lists)] },
+  });
+  const store = fakeStore();
+  const service = createIndexService({ api, store, session: fakeSession(), log: noLog });
+  service.register();
+  await service.start();
+  await service.idle();
+  const from = api.listed.length;
+  return { api, store, service, listed: () => api.listed.slice(from) };
+};
+
+test("a renamed folder and the folders inside it are listed again, the others not", async () => {
+  const { api, store, service, listed } = await withSubfolder();
+  const job = folder("Job");
+  const jobLists = folder("Job/Lists", { path: "/Job/Lists" });
+  api.setFolders([inbox, job, jobLists]);
+  api.replace("Job", [header(30, job)]);
+  api.replace("Job/Lists", [header(40, jobLists)]);
+  await api.folders.onRenamed.fire(work, job);
+  await service.idle();
+  assert.deepEqual([...listed()].sort(), ["Job", "Job/Lists"]);
+  assert.deepEqual(indexedIds(service), [1, 30, 40]);
+  assert.equal(must(service.index.get(40)).folder, "Job/Lists");
+  assert.deepEqual([...store.data.keys()].sort(), [1, 30, 40]);
+  assert.deepEqual(store.meta.get("doneFolders"), ["INBOX", "Job", "Job/Lists"]);
+});
+
+test("a folder moved with its message ids kept stays indexed, under its new path", async () => {
+  const { api, service, listed } = await withSubfolder();
+  const moved = folder("INBOX/Lists", { path: "/INBOX/Lists" });
+  const kept = header(4, moved);
+  api.setFolders([inbox, work, moved]);
+  api.replace("INBOX/Lists", [kept]);
+  await api.folders.onMoved.fire(lists, moved);
+  await service.idle();
+  assert.deepEqual(listed(), ["INBOX/Lists"]);
+  assert.deepEqual(indexedIds(service), [1, 3, 4]);
+  assert.equal(must(service.index.get(4)).folder, "INBOX/Lists");
+});
+
+test("a deleted folder drops its messages and those of the folders inside it, listing nothing", async () => {
+  const { api, service, listed } = await withSubfolder();
+  api.setFolders([inbox]);
+  await api.folders.onDeleted.fire(work);
+  await service.idle();
+  assert.deepEqual(listed(), []);
+  assert.deepEqual(indexedIds(service), [1]);
+});
+
+test("a created folder is listed on its own", async () => {
+  const { api, service, listed } = await withSubfolder();
+  const fresh = folder("Fresh");
+  api.setFolders([inbox, work, lists, fresh]);
+  api.replace("Fresh", [header(9, fresh)]);
+  await api.folders.onCreated.fire(fresh);
+  await service.idle();
+  assert.deepEqual(listed(), ["Fresh"]);
+  assert.deepEqual(indexedIds(service), [1, 3, 4, 9]);
+});
+
+test("if a renamed folder cannot be listed, a full resync follows", async () => {
+  const { api, service, listed } = await withSubfolder();
+  api.setFolders([inbox, folder("Gone"), lists]);
+  await api.folders.onRenamed.fire(work, folder("Gone"));
+  await service.idle();
+  assert.deepEqual(listed(), ["Gone", "INBOX", "Gone", "Lists"]);
+  // Work is gone, and Gone could not be listed: its message is found again once it can be.
+  assert.deepEqual(indexedIds(service), [1, 4]);
+  assert.equal(service.status().state, "ready");
 });
 
 test("subscribers hear about indexing progress until ready", async () => {

@@ -11,7 +11,7 @@
 import { cell } from "../core/cell.ts";
 import { folderPath, toRecord, type MessageRecord, type Place } from "../core/record.ts";
 import type { HeaderStatus, IndexState } from "../protocol.ts";
-import type { MessageHeader, MessageList, Messenger } from "../thunderbird.ts";
+import type { MailFolder, MessageHeader, MessageList, Messenger } from "../thunderbird.ts";
 import { createQueue } from "./async.ts";
 import { createEmitter } from "./emitter.ts";
 import { crawl, pagesOf, type CrawlProgress } from "./indexer.ts";
@@ -29,6 +29,27 @@ const sameValue = (a: unknown, b: unknown): boolean =>
 /** Whether `labeled` adds nothing to `record` that it does not have already. */
 const sameLabels = (record: MessageRecord, labeled: MessageRecord): boolean =>
   (Object.keys(labeled) as (keyof MessageRecord)[]).every((key) => sameValue(record[key], labeled[key]));
+
+/** Where a folder is, as records give it. */
+interface FolderPlace {
+  readonly accountId: string;
+  readonly folder: string;
+}
+
+const placeOfFolder = ({ accountId, path }: MailFolder): FolderPlace => ({ accountId, folder: folderPath(path) });
+
+/** Whether `place` is the folder `root` or inside it. */
+const isUnder = (place: Pick<Place, "accountId" | "folder">, root: FolderPlace): boolean =>
+  place.accountId === root.accountId && (place.folder === root.folder || place.folder.startsWith(`${root.folder}/`));
+
+/**
+ * A change to one folder and the folders inside it: `gone` is where they were
+ * (renamed, moved or deleted), `added` where they are now (renamed, moved or created).
+ */
+interface FolderChange {
+  readonly gone?: MailFolder;
+  readonly added?: MailFolder;
+}
 
 /** The stored ids of the crawled folders, whatever was stored. */
 const folderIdsFrom = (stored: unknown): readonly string[] =>
@@ -185,10 +206,64 @@ export const createIndexService = ({
     await resyncWhileWanted();
   };
 
-  const startCrawl = (options: { readonly full: boolean }): Promise<void> => {
+  /**
+   * Index the folders a folder change touches, not all of them: list the
+   * folders now in `added`, then drop the records left in `gone`. The messages
+   * are added before the old records go, so their texts are kept. If a folder
+   * cannot be listed, a full crawl follows.
+   */
+  const runFolderChange = async ({ gone, added }: FolderChange): Promise<void> => {
+    change({ state: "indexing" });
+    const seen = cell<readonly (readonly number[])[]>([]);
+    const failed = cell(false);
+    if (added) {
+      const root = placeOfFolder(added);
+      await crawl({
+        api,
+        include: (folder) => isUnder(placeOfFolder(folder), root) && includes(placeOfFolder(folder)),
+        onPage: async (records) => {
+          seen.update((pages) => [...pages, records.map((record) => record.id)]);
+          await upsert(records);
+        },
+        onFolderDone: markFolderDone,
+        onError: (folderId, error) => {
+          failed.set(true);
+          log(`[good-search] could not index folder ${folderId}:`, error);
+        },
+      });
+    }
+    if (failed.get()) {
+      change({ resyncWanted: true });
+      return;
+    }
+    if (gone) {
+      const root = placeOfFolder(gone);
+      const listed = new Set(seen.get().flat());
+      const left = index
+        .snapshot()
+        .entries.filter(({ record }) => isUnder(record, root) && !listed.has(record.id))
+        .map(({ record }) => record.id);
+      if (left.length) await remove(left);
+    }
+    await forgetGoneFolders();
+  };
+
+  /** Keep only the ids of folders that still exist among the crawled ones (ids follow the path). */
+  const forgetGoneFolders = async (): Promise<void> => {
+    const existing = new Set((await api.folders.query({})).map((folder) => folder.id));
+    await serially(async () => {
+      const doneFolders = new Set([...service.get().doneFolders].filter((id) => existing.has(id)));
+      if (doneFolders.size === service.get().doneFolders.size) return;
+      change({ doneFolders });
+      await store.setMeta(DONE_FOLDERS, [...doneFolders]);
+    });
+  };
+
+  /** Run an indexing job after the ones before it, then any full crawl asked for meanwhile. */
+  const startJob = (job: () => Promise<void>): Promise<void> => {
     const crawling = service
       .get()
-      .crawling.then(() => runCrawl(options))
+      .crawling.then(job)
       .catch((error: unknown) => {
         log("[good-search] indexing failed:", error);
       })
@@ -200,6 +275,8 @@ export const createIndexService = ({
     change({ crawling });
     return crawling;
   };
+
+  const startCrawl = (options: { readonly full: boolean }): Promise<void> => startJob(() => runCrawl(options));
 
   const resync = (): void => {
     if (service.get().state === "indexing") change({ resyncWanted: true });
@@ -244,6 +321,9 @@ export const createIndexService = ({
       notify();
     });
 
+  /** Index what a folder change touches, after the indexing already under way. */
+  const folderChanged = (folderChange: FolderChange): Promise<void> => startJob(() => runFolderChange(folderChange));
+
   const upsertPage = (page: readonly MessageHeader[]): Promise<void> => upsert(page.map(toRecord));
 
   const handlers = {
@@ -262,9 +342,10 @@ export const createIndexService = ({
     },
     deleted: (messageList: MessageList) => forEachPage(messageList, (page) => remove(idsOf(page))),
     updated: (message: MessageHeader) => upsert([toRecord(message)]),
-    foldersChanged: () => {
-      resync();
-    },
+    folderCreated: (added: MailFolder) => folderChanged({ added }),
+    folderRenamed: (gone: MailFolder, added: MailFolder) => folderChanged({ gone, added }),
+    folderMoved: (gone: MailFolder, added: MailFolder) => folderChanged({ gone, added }),
+    folderDeleted: (gone: MailFolder) => folderChanged({ gone }),
   };
 
   /** Run a handler once the stored index is loaded. */
@@ -297,9 +378,10 @@ export const createIndexService = ({
       messages.onMoved.addListener(afterLoad(handlers.moved));
       messages.onDeleted.addListener(afterLoad(handlers.deleted));
       messages.onUpdated.addListener(afterLoad(handlers.updated));
-      [folders.onCreated, folders.onRenamed, folders.onMoved, folders.onDeleted].forEach((event) => {
-        event.addListener(afterLoad(handlers.foldersChanged));
-      });
+      folders.onCreated.addListener(afterLoad(handlers.folderCreated));
+      folders.onRenamed.addListener(afterLoad(handlers.folderRenamed));
+      folders.onMoved.addListener(afterLoad(handlers.folderMoved));
+      folders.onDeleted.addListener(afterLoad(handlers.folderDeleted));
     },
     async refilter() {
       await ready;

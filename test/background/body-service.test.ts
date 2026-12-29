@@ -308,3 +308,17 @@ test("if one copy of a Message-ID cannot be read, another copy is", async () => 
   });
   assert.equal(must(env.store.bodies.get("same@x")).text, "readable copy");
 });
+
+test("a renamed folder keeps the texts of its messages, under new ids, without reading them again", async () => {
+  const env = await setup({ mail: [header(1, inbox, { body: "radon" })] });
+  const renamed = folder("Renamed");
+  const requests = env.api.textRequests.length;
+  env.api.setFolders([renamed]);
+  env.api.replace("Renamed", [header(7, renamed, { headerMessageId: "1@example.com", body: "radon" })]);
+  await env.api.folders.onRenamed.fire(inbox, renamed);
+  await env.headers.idle();
+  await env.bodies.idle();
+  assert.deepEqual(find(env, "radon"), [7]);
+  assert.equal(env.api.textRequests.length, requests);
+  assert.deepEqual([...env.store.bodies.keys()], ["1@example.com"]);
+});
