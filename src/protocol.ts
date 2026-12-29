@@ -48,6 +48,8 @@ export type BackgroundMessage =
       readonly seq: number;
       readonly query: string;
       readonly total: number;
+      /** `total` may count matches that turn out not to match: show it as "up to". */
+      readonly approximate?: boolean;
       readonly results: readonly ResultItem[];
       readonly status: Status;
     }

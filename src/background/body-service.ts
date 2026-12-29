@@ -17,6 +17,7 @@ import type { Highlighted } from "../core/display.ts";
 import { normalize } from "../core/normalize.ts";
 import type { MessageRecord } from "../core/record.ts";
 import type { SearchResult } from "../core/search.ts";
+import { hasPhrase } from "../core/phrase.ts";
 import { snippet } from "../core/snippet.ts";
 import type { HeaderStatus, IndexState, TextStatus } from "../protocol.ts";
 import type { Messenger } from "../thunderbird.ts";
@@ -70,6 +71,11 @@ export interface BodyService {
   readonly idle: () => Promise<void>;
   /** Snippets of the texts of `results` that matched there, by record id. */
   readonly snippets: (results: readonly SearchResult[]) => Promise<ReadonlyMap<number, Highlighted>>;
+  /**
+   * The ids of the results whose text lacks one of their `bodyPhrases`, its
+   * words next to each other. A result whose text is not stored is kept.
+   */
+  readonly phraseMisses: (results: readonly SearchResult[]) => Promise<ReadonlySet<number>>;
 }
 
 export interface BodyServiceOptions {
@@ -368,6 +374,17 @@ export const createBodyService = ({
 
     async idle() {
       while (running) await running;
+    },
+
+    async phraseMisses(results) {
+      const checked = results.filter((result) => result.bodyPhrases.length && keyOf(result.record));
+      if (checked.length === 0) return new Set();
+      const texts = await textsOf([...new Set(checked.map((result) => keyOf(result.record)))]);
+      const misses = ({ record, bodyPhrases }: SearchResult): boolean => {
+        const entry = texts.get(keyOf(record));
+        return entry !== undefined && !bodyPhrases.every((phrase) => hasPhrase(entry.norm, phrase));
+      };
+      return new Set(checked.filter(misses).map(({ record }) => record.id));
     },
 
     async snippets(results) {

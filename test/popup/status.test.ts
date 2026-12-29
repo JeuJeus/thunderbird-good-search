@@ -17,6 +17,7 @@ test("the status line shows a notice first, then the index state", () => {
 test("a query adds how many messages it found", () => {
   assert.equal(line({ status: ready, total: 3, hasQuery: true }), "3 found · 1,200 messages");
   assert.equal(line({ status: ready, total: 3, hasQuery: false }), "1,200 messages");
+  assert.equal(line({ status: ready, total: 3, approximate: true, hasQuery: true }), "up to 3 found · 1,200 messages");
 });
 
 test("indexing shows folders and the progress of reading texts", () => {

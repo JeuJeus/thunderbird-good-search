@@ -322,3 +322,19 @@ test("a renamed folder keeps the texts of its messages, under new ids, without r
   assert.equal(env.api.textRequests.length, requests);
   assert.deepEqual([...env.store.bodies.keys()], ["1@example.com"]);
 });
+
+test("phraseMisses finds the results whose text has the words of a phrase, but apart", async () => {
+  const env = await setup({
+    mail: [header(1, inbox, { body: "Your Radon, Regard ships" }), header(2, inbox, { body: "regard the radon" })],
+  });
+  const results = resultsFor(env, '"radon regard"');
+  assert.deepEqual(
+    results.map((r) => [r.record.id, r.bodyPhrases]),
+    [
+      [2, ["radon regard"]],
+      [1, ["radon regard"]],
+    ],
+  );
+  assert.deepEqual([...(await env.bodies.phraseMisses(results))], [2]);
+  assert.deepEqual([...(await env.bodies.phraseMisses(resultsFor(env, "radon regard")))], [], "no phrase, no check");
+});

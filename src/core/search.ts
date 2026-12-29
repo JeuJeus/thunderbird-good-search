@@ -22,6 +22,7 @@ import { placeOf, tagTextOf, type MessageRecord } from "./record.ts";
 import { recency } from "./time.ts";
 import { inDateRange, literalLength, searchesText, type HeaderField, type Query, type Term } from "./query.ts";
 import type { BodyIndex, DocumentSet } from "./body-index.ts";
+import { isCheckablePhrase } from "./phrase.ts";
 
 /** The fields a free word (no `key:`) is matched in. */
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"] as const satisfies readonly HeaderField[];
@@ -59,6 +60,12 @@ export interface SearchResult {
   readonly highlights: Highlights;
   /** The values of the terms that matched only in the text. */
   readonly bodyTerms: readonly string[];
+  /**
+   * Those of them that are quoted phrases of several words: the body index
+   * only knows the words are there, so whether they stand together is checked
+   * against the text afterwards (core/phrase.ts).
+   */
+  readonly bodyPhrases: readonly string[];
 }
 
 export interface SearchOutcome {
@@ -408,13 +415,20 @@ export const search = (
     matched.push(entry);
     top.offer({ entry, score: (score + bonus) * weight });
   }
+  const phrases = new Set(
+    query.terms.filter((term) => !term.negate && term.exact && isCheckablePhrase(term.value)).map(({ value }) => value),
+  );
   return {
     total: matched.length,
     matched,
-    results: top.items().map(({ entry, score }) => ({
-      record: entry.record,
-      score,
-      ...highlightsOf(entry.text, query.terms),
-    })),
+    results: top.items().map(({ entry, score }) => {
+      const found = highlightsOf(entry.text, query.terms);
+      return {
+        record: entry.record,
+        score,
+        ...found,
+        bodyPhrases: found.bodyTerms.filter((value) => phrases.has(value)),
+      };
+    }),
   };
 };

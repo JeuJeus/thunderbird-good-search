@@ -53,6 +53,8 @@ interface PopupState {
   readonly shown: string | null;
   readonly notice: string | null;
   readonly total: number;
+  /** Whether `total` is only an upper bound (see protocol.ts). */
+  readonly approximate: boolean;
   readonly colors: ReadonlyMap<string, string>;
   readonly tagColors: ReadonlyMap<string, string>;
   /** Where Enter and a click open a result (settings). */
@@ -78,6 +80,7 @@ const state = cell<PopupState>({
   shown: null,
   notice: null,
   total: 0,
+  approximate: false,
   colors: new Map(),
   tagColors: new Map(),
   openMode: "folder",
@@ -343,6 +346,7 @@ const showResults = (message: Extract<BackgroundMessage, { readonly type: "resul
     query: message.query,
     results: message.results,
     total: message.total,
+    approximate: message.approximate ?? false,
     status: message.status,
     searchedAt: progressOf(message.status),
     selected: selectionIn(message.results, kept),

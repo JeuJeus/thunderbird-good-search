@@ -11,6 +11,8 @@ import {
 } from "../../src/background/endpoint.ts";
 import { createMessageIndex, type MessageIndex } from "../../src/background/message-index.ts";
 import { createBodyIndex, tokenize } from "../../src/core/body-index.ts";
+import { normalize } from "../../src/core/normalize.ts";
+import { hasPhrase } from "../../src/core/phrase.ts";
 import { cell } from "../../src/core/cell.ts";
 import type { MessageRecord } from "../../src/core/record.ts";
 import type { BackgroundMessage, IndexState } from "../../src/protocol.ts";
@@ -122,6 +124,7 @@ test("with a body index, results that matched in the text carry a snippet", asyn
             .map((r) => [r.record.id, { text: "your radon regard", positions: [5] }] as const),
         ),
       ),
+    phraseMisses: () => Promise.resolve(new Set()),
   };
   const { port, sent, ask } = fakePort();
   createSearchEndpoint({ service, bodies, ready: Promise.resolve() }).connect(port);
@@ -196,4 +199,62 @@ test("the suggestion vocabulary follows index changes, rebuilt after answering",
   service.index.upsert([rec(2, "y", { author: "Bea <bea@example.com>" })]);
   assert.deepEqual(await suggestions(2), [], "the old vocabulary answers at once");
   assert.deepEqual(await suggestions(3), ["from:bea@example.com "]);
+});
+
+/** Records 1..count, whose texts are `textOf(id)`, and a text source that checks phrases against them. */
+const withTexts = (count: number, textOf: (id: number) => string) => {
+  const records = Array.from({ length: count }, (_, i) => rec(i + 1, "order", { headerMessageId: `m${i + 1}` }));
+  const { service } = fakeService(records);
+  const index = createBodyIndex();
+  index.addAll(records.map(({ id }) => [`m${id}`, tokenize(textOf(id))] as const));
+  const checked = recorder<number>();
+  const bodies: TextSource = {
+    index,
+    status: () => ({ state: "ready", done: count, total: count }),
+    subscribe: () => () => undefined,
+    snippets: () => Promise.resolve(new Map()),
+    phraseMisses: (results) => {
+      results.forEach(({ record }) => {
+        checked.add(record.id);
+      });
+      const misses = results.filter((r) => !r.bodyPhrases.every((p) => hasPhrase(normalize(textOf(r.record.id)), p)));
+      return Promise.resolve(new Set(misses.map(({ record }) => record.id)));
+    },
+  };
+  return { service, bodies, checked };
+};
+
+const resultsFor = async (endpoint: ReturnType<typeof createSearchEndpoint>, query: string, limit: number) => {
+  const { port, sent, ask } = fakePort();
+  endpoint.connect(port);
+  await ask({ type: "search", query, seq: 1, limit });
+  await tick();
+  return must(repliesOf(sent(), "results")[0]);
+};
+
+test("results whose quoted phrase is not in their text are dropped, and others found to fill in", async () => {
+  // The newest five have both words, but apart; the older ones the phrase.
+  const { service, bodies, checked } = withTexts(10, (id) => (id > 5 ? "regard to radon" : "radon regard"));
+  const endpoint = createSearchEndpoint({ service, bodies, ready: Promise.resolve() });
+  const reply = await resultsFor(endpoint, '"radon regard"', 2);
+  assert.deepEqual(
+    reply.results.map((r) => r.record.id),
+    [5, 4],
+  );
+  assert.equal(reply.total, 10 - 5, "the ones found not to match are not counted");
+  assert.equal(reply.approximate, true, "the rest were not checked");
+  assert.deepEqual(
+    [...checked.all()].sort((a, b) => a - b),
+    [3, 4, 5, 6, 7, 8, 9, 10],
+  );
+});
+
+test("a query without a phrase in the text is not checked, and its total is exact", async () => {
+  const { service, bodies, checked } = withTexts(4, () => "regard to radon");
+  const endpoint = createSearchEndpoint({ service, bodies, ready: Promise.resolve() });
+  const reply = await resultsFor(endpoint, "radon regard", 2);
+  assert.equal(reply.results.length, 2);
+  assert.equal(reply.total, 4);
+  assert.equal(reply.approximate, undefined);
+  assert.deepEqual(checked.all(), []);
 });

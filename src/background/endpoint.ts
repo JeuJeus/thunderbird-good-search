@@ -3,13 +3,17 @@
 // The background side of the popup's search port (messages: protocol.ts).
 // A search may pass `limit` (1..MAX_LIMIT, default 50). A result carries a
 // `snippet` when terms matched in the message text, and `status` carries the
-// text index's progress as `status.text`.
+// text index's progress as `status.text`. Results that matched a quoted phrase
+// only in the text are checked against it (core/phrase.ts); the total then
+// counts unchecked matches too, so it is only an upper bound (`approximate`).
 
 import { cell } from "../core/cell.ts";
 import type { Highlighted } from "../core/display.ts";
-import type { SearchResult } from "../core/search.ts";
-import { createSearchSession, type IndexSnapshot } from "../core/session.ts";
+import type { SearchOutcome, SearchResult } from "../core/search.ts";
+import { createSearchSession, type IndexSnapshot, type SearchSession } from "../core/session.ts";
 import type { BodyIndex } from "../core/body-index.ts";
+import { isCheckablePhrase } from "../core/phrase.ts";
+import { parseQuery, searchesText } from "../core/query.ts";
 import { buildVocabulary, suggest, type Vocabulary } from "../core/suggest.ts";
 import type { BackgroundMessage, HeaderStatus, Status, TextStatus } from "../protocol.ts";
 import type { Port } from "../thunderbird.ts";
@@ -37,6 +41,7 @@ export interface TextSource {
   readonly status: () => TextStatus;
   readonly subscribe: (fn: () => void) => () => void;
   readonly snippets: (results: readonly SearchResult[]) => Promise<ReadonlyMap<number, Highlighted>>;
+  readonly phraseMisses: (results: readonly SearchResult[]) => Promise<ReadonlySet<number>>;
 }
 
 export interface SearchEndpoint {
@@ -57,6 +62,61 @@ export const searchRequest = (
     query: typeof query === "string" ? query.slice(0, MAX_QUERY_LENGTH) : "",
     limit: typeof limit === "number" && Number.isInteger(limit) ? clamp(limit, 1, MAX_LIMIT) : DEFAULT_LIMIT,
   };
+};
+
+/**
+ * At most this many results are checked for a phrase per search: each costs
+ * reading its stored text. Past it, fewer results than asked for may be shown.
+ */
+export const MAX_PHRASE_CHECKS = 400;
+/** When checked results drop out, the search is run again for this many times more. */
+const PHRASE_REFILL_FACTOR = 4;
+
+interface CheckedOutcome {
+  readonly total: number;
+  readonly results: readonly SearchResult[];
+  /** Whether `total` counts matches whose phrase was not checked. */
+  readonly approximate: boolean;
+}
+
+/**
+ * Search, and drop the results whose quoted phrase is not in their text. As
+ * long as results drop out, fewer than `limit` are left and more could be
+ * found, search again for more, until MAX_PHRASE_CHECKS results are checked.
+ */
+const searchChecked = async ({
+  run,
+  limit,
+  misses,
+  hasPhrase,
+}: {
+  readonly run: (limit: number) => SearchOutcome;
+  readonly limit: number;
+  readonly misses: (results: readonly SearchResult[]) => Promise<ReadonlySet<number>>;
+  /** Whether the query has a phrase to check in the text at all. */
+  readonly hasPhrase: boolean;
+}): Promise<CheckedOutcome> => {
+  // The ids checked so far: the index may change between rounds, so not just the first results.
+  const round = async (
+    fetch: number,
+    missed: ReadonlySet<number>,
+    checked: ReadonlySet<number>,
+  ): Promise<CheckedOutcome> => {
+    const { total, results } = run(fetch);
+    const unchecked = results.filter((result) => result.bodyPhrases.length && !checked.has(result.record.id));
+    const newMisses = unchecked.length ? await misses(unchecked) : new Set<number>();
+    const allMissed = new Set([...missed, ...newMisses]);
+    const allChecked = new Set([...checked, ...unchecked.map(({ record }) => record.id)]);
+    const kept = results.filter(({ record }) => !allMissed.has(record.id));
+    const done = kept.length >= limit || results.length < fetch || fetch >= MAX_PHRASE_CHECKS;
+    if (!done) return round(Math.min(fetch * PHRASE_REFILL_FACTOR, MAX_PHRASE_CHECKS), allMissed, allChecked);
+    return {
+      total: total - allMissed.size,
+      results: kept.slice(0, limit),
+      approximate: hasPhrase && total > results.length,
+    };
+  };
+  return round(limit, new Set(), new Set());
 };
 
 interface CachedVocabulary {
@@ -126,6 +186,19 @@ export const createSearchEndpoint = ({
   const vocabulary = createVocabularyCache(service.index, vocabularyRefreshMs);
   // Build it before the first request, once the index is loaded.
   void ready.then(() => setTimeout(vocabulary));
+  /** One search request: the results, with their phrases checked if there is a text index. */
+  const searchOnce = (session: SearchSession, query: string, limit: number): Promise<CheckedOutcome> => {
+    const snapshot = service.index.snapshot();
+    const body = bodies?.index ?? null;
+    const run = (fetch: number): SearchOutcome => session.search(snapshot, query, { limit: fetch, body });
+    if (!bodies) return Promise.resolve({ ...run(limit), approximate: false });
+    const misses = (results: readonly SearchResult[]): Promise<ReadonlySet<number>> =>
+      bodies.phraseMisses(results).catch(() => new Set<number>());
+    const hasPhrase = parseQuery(query).terms.some(
+      (term) => !term.negate && term.exact && searchesText(term) && isCheckablePhrase(term.value),
+    );
+    return searchChecked({ run, limit, misses, hasPhrase });
+  };
   const status = (): Status => (bodies ? { ...service.status(), text: bodies.status() } : service.status());
 
   return {
@@ -162,10 +235,7 @@ export const createSearchEndpoint = ({
       const answerSearch = async (message: Readonly<Record<string, unknown>>): Promise<void> => {
         await ready;
         const { query, limit } = searchRequest(message);
-        const { total, results } = session.search(service.index.snapshot(), query, {
-          limit,
-          body: bodies?.index ?? null,
-        });
+        const { total, results, approximate } = await searchOnce(session, query, limit);
         const snippets = bodies
           ? await bodies.snippets(results).catch(() => new Map<number, Highlighted>())
           : new Map<number, Highlighted>();
@@ -174,6 +244,7 @@ export const createSearchEndpoint = ({
           seq: seqOf(message),
           query,
           total,
+          ...(approximate ? { approximate } : {}),
           results: results.map(({ record, highlights }) => {
             const snippet = snippets.get(record.id);
             return { record, highlights, ...(snippet ? { snippet } : {}) };

@@ -57,6 +57,7 @@ export default defineConfig(
       // Hot paths, run per record and keystroke over up to ~100k messages: plain loops, no copies.
       "src/core/fuzzy.ts",
       "src/core/normalize.ts",
+      "src/core/phrase.ts",
       "src/core/search.ts",
       "src/core/top-k.ts",
       // The indexes themselves: ~100k header records and millions of word postings, changed as mail arrives.
