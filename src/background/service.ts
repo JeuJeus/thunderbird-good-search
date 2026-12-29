@@ -140,8 +140,12 @@ export const createIndexService = ({
 
   const runCrawl = async ({ full }: { readonly full: boolean }): Promise<void> => {
     change({ state: "indexing" });
-    // The ids of the messages crawled, page by page.
+    // The ids of the messages crawled, page by page, and the folders that could not be listed.
     const seen = cell<readonly (readonly number[])[]>([]);
+    const failed = cell<ReadonlySet<string>>(new Set());
+    // A full crawl drops only what was indexed before it began: mail that events
+    // add meanwhile, to a folder already crawled, is not in `seen` but is current.
+    const before = full ? index.idsExcept(new Set()) : [];
     if (full) {
       change({ doneFolders: new Set() });
       await serially(() => store.setMeta(DONE_FOLDERS, []));
@@ -160,10 +164,17 @@ export const createIndexService = ({
         notify();
       },
       onError: (folderId, error) => {
+        failed.update((ids) => new Set([...ids, folderId]));
         log(`[good-search] could not index folder ${folderId}:`, error);
       },
     });
-    if (full) await remove(index.idsExcept(new Set(seen.get().flat())));
+    if (!full) return;
+    const crawled = new Set(seen.get().flat());
+    const vanished = (id: number): boolean => {
+      const record = index.get(id);
+      return record !== undefined && !crawled.has(id) && !failed.get().has(record.folderId ?? "");
+    };
+    await remove(before.filter(vanished));
   };
 
   /** Crawl again, fully, as long as a resync was asked for while crawling. */

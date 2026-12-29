@@ -99,6 +99,32 @@ test("folder changes trigger a full resync that drops vanished messages", async 
   assert.deepEqual(indexedIds(service), [1, 3]);
 });
 
+test("a full resync keeps mail that arrives meanwhile and folders that fail to list", async () => {
+  const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox)], Work: [header(3, work)] } });
+  const resyncing = cell(false);
+  const wrapped = {
+    ...api,
+    messages: {
+      ...api.messages,
+      list: async (folderId: string) => {
+        if (resyncing.get() && folderId === "Work") {
+          await api.messages.onNewMailReceived.fire(inbox, api.paginate([header(5, inbox)]));
+          throw new Error("Work cannot be listed");
+        }
+        return api.messages.list(folderId);
+      },
+    },
+  };
+  const service = createIndexService({ api: wrapped, store: fakeStore(), session: fakeSession(), log: noLog });
+  service.register();
+  await service.start();
+  await service.idle();
+  resyncing.set(true);
+  await api.folders.onRenamed.fire(work, work);
+  await service.idle();
+  assert.deepEqual(indexedIds(service), [1, 3, 5]);
+});
+
 test("subscribers hear about indexing progress until ready", async () => {
   const { service } = setup();
   const states = recorder<IndexState>();
