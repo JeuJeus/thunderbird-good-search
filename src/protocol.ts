@@ -39,7 +39,9 @@ export interface ResultItem {
 /** popup → background */
 export type PopupMessage =
   | { readonly type: "search"; readonly query: string; readonly seq: number; readonly limit?: number }
-  | { readonly type: "suggest"; readonly query: string; readonly cursor: number; readonly seq: number };
+  | { readonly type: "suggest"; readonly query: string; readonly cursor: number; readonly seq: number }
+  /** The stored text of message `id`, with what `query` matches in it marked. */
+  | { readonly type: "preview"; readonly id: number; readonly query: string; readonly seq: number };
 
 /** background → popup */
 export type BackgroundMessage =
@@ -59,5 +61,16 @@ export type BackgroundMessage =
       readonly start: number;
       readonly end: number;
       readonly items: readonly Suggestion[];
+    }
+  | {
+      readonly type: "preview";
+      readonly seq: number;
+      readonly id: number;
+      /** The stored text, null if there is none (Text off, or not read yet). */
+      readonly text: string | null;
+      /** Where `query` matches in `text`. */
+      readonly positions: readonly number[];
+      /** Only the start of the text is stored. */
+      readonly truncated: boolean;
     }
   | { readonly type: "status"; readonly status: Status };

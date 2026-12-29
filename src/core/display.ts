@@ -120,6 +120,7 @@ const FORMATS = {
   weekday: { weekday: "short" },
   dayAndMonth: { day: "numeric", month: "short" },
   fullDate: { day: "numeric", month: "short", year: "numeric" },
+  dateTime: { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" },
 } as const satisfies Readonly<Record<string, Intl.DateTimeFormatOptions>>;
 
 type Format = keyof typeof FORMATS;
@@ -152,3 +153,7 @@ export const formatDate = (date: number, now: number, options: DateFormatOptions
   if (sameIn("year")) return format("dayAndMonth");
   return format("fullDate");
 };
+
+/** Date and time in full, for the preview: "3 Mar 2026, 14:05". */
+export const formatDateTime = (date: number, options: DateFormatOptions = {}): string =>
+  date ? formatterOf("dateTime", options).format(date) : "";

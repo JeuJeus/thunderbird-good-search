@@ -39,6 +39,7 @@ Press **Alt+Shift+Space** or click the toolbar button. While indexing, the butto
 | `Enter` / click                           | show in its folder, or open as set in Settings |
 | `Shift+Enter` / middle-click              | open in a tab                                  |
 | `Ctrl+Enter`                              | open in a window                               |
+| hold `Ctrl`                               | preview the highlighted message's stored text  |
 | `Tab` / click a suggestion                | complete                                       |
 | `Alt+↑` `Alt+↓`                           | choose a suggestion                            |
 | `Esc` / click outside                     | close                                          |

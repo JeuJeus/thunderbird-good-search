@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionForKey, moveSelection, type KeyPress } from "../../src/popup/keys.ts";
+import { actionForKey, isPeekKey, moveSelection, type KeyPress } from "../../src/popup/keys.ts";
 
 const key = (k: string, mods: Partial<KeyPress> = {}): KeyPress => ({
   key: k,
@@ -59,4 +59,19 @@ test("Enter follows the default open mode; its modifier then shows the folder", 
   assert.deepEqual(actionForKey(key("Enter", { shiftKey: true }), "tab"), { type: "open", mode: "folder" });
   assert.deepEqual(actionForKey(key("Enter", { ctrlKey: true }), "tab"), { type: "open", mode: "window" });
   assert.deepEqual(actionForKey(key("Enter", { ctrlKey: true }), "window"), { type: "open", mode: "folder" });
+});
+
+test("Ctrl alone starts a peek; with another key or modifier it does not", () => {
+  const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
+    key,
+    ctrlKey: key === "Control",
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...extra,
+  });
+  assert.equal(isPeekKey(press("Control")), true);
+  assert.equal(isPeekKey(press("Control", { shiftKey: true })), false);
+  assert.equal(isPeekKey(press("j", { ctrlKey: true })), false);
+  assert.equal(isPeekKey(press("Enter", { ctrlKey: true })), false);
 });

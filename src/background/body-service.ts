@@ -82,6 +82,13 @@ export interface BodyService {
    * words next to each other. A result whose text is not stored is kept.
    */
   readonly phraseMisses: (results: readonly SearchResult[]) => Promise<ReadonlySet<number>>;
+  /** The stored text for Message-ID `key`, or null; `truncated` if only its start is stored. */
+  readonly storedText: (key: string) => Promise<StoredText | null>;
+}
+
+export interface StoredText {
+  readonly text: string;
+  readonly truncated: boolean;
 }
 
 export interface BodyServiceOptions {
@@ -467,6 +474,11 @@ export const createBodyService = ({
 
     async idle() {
       while (running) await running;
+    },
+
+    async storedText(key) {
+      const entry = (await textsOf([key])).get(key);
+      return entry ? { text: entry.text, truncated: entry.text.length >= MAX_STORED_TEXT } : null;
     },
 
     async phraseMisses(results) {

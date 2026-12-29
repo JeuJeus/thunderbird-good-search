@@ -19,12 +19,19 @@
       />
     </header>
     <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
-    <ul id="results" role="listbox" aria-label="Messages"></ul>
+    <main id="panes">
+      <ul id="results" role="listbox" aria-label="Messages"></ul>
+      <aside id="preview" aria-label="Preview" hidden>
+        <div id="preview-head"></div>
+        <div id="preview-text"></div>
+      </aside>
+    </main>
     <footer>
       <span id="status" role="status"></span>
       <span class="hints">
         <kbd>Tab</kbd> complete <kbd>↵</kbd> <span id="hint-enter">show</span> <kbd>⇧↵</kbd>
-        <span id="hint-shift">tab</span> <kbd>Ctrl ↵</kbd> <span id="hint-ctrl">window</span>
+        <span id="hint-shift">tab</span> <kbd>Ctrl ↵</kbd> <span id="hint-ctrl">window</span> <kbd>Ctrl</kbd> hold:
+        preview
         <a href="#" id="settings">Settings</a>
       </span>
     </footer>

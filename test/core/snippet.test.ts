@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { snippet } from "../../src/core/snippet.ts";
+import { highlightAll, snippet } from "../../src/core/snippet.ts";
 import type { Highlighted } from "../../src/core/display.ts";
 import { must } from "../fakes/records.ts";
 
@@ -36,4 +36,14 @@ test("wildcard words are found and highlighted within words", () => {
   assert.equal(s.text, "Kind Regards, Ann");
   assert.deepEqual(s.positions, [7, 8, 9, 10]);
   assert.deepEqual(must(snippet("Kind Regards", ["re*ds"])).positions, [5, 6, 10, 11]);
+});
+
+test("highlightAll marks every match in the whole text, as snippets do", () => {
+  const text = `Radon first. ${"x ".repeat(200)}then radon and regards`;
+  const marked = highlightAll(text, ["radon reg"]);
+  const at = (word: string, from = 0): readonly number[] => {
+    const start = text.indexOf(word, from);
+    return Array.from({ length: word.length }, (_, i) => start + i);
+  };
+  assert.deepEqual(marked, [...at("Radon"), ...at("radon", 20), ...at("reg", 20)]);
 });

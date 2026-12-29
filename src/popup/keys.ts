@@ -75,3 +75,10 @@ export const actionForKey = (event: KeyPress, openMode: OpenMode = "folder"): Ke
 /** The selection after moving by `delta` in a list of `count` items; -1 for an empty list. */
 export const moveSelection = (current: number, delta: number, count: number): number =>
   count === 0 ? -1 : Math.min(count - 1, Math.max(0, current + delta));
+
+/**
+ * Whether a key starts a peek: Ctrl alone, held (see popup.ts). Other keys
+ * with it, like Ctrl+J or Ctrl+Enter, keep their meaning.
+ */
+export const isPeekKey = ({ key, shiftKey, altKey, metaKey }: KeyPress): boolean =>
+  key === "Control" && !shiftKey && !altKey && !metaKey;

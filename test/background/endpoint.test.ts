@@ -125,6 +125,7 @@ test("with a body index, results that matched in the text carry a snippet", asyn
         ),
       ),
     phraseMisses: () => Promise.resolve(new Set()),
+    storedText: () => Promise.resolve(null),
   };
   const { port, sent, ask } = fakePort();
   createSearchEndpoint({ service, bodies, ready: Promise.resolve() }).connect(port);
@@ -220,6 +221,10 @@ const withTexts = (count: number, textOf: (id: number) => string) => {
       const misses = results.filter((r) => !r.bodyPhrases.every((p) => hasPhrase(normalize(textOf(r.record.id)), p)));
       return Promise.resolve(new Set(misses.map(({ record }) => record.id)));
     },
+    storedText: (key) => {
+      const id = Number(key.slice(1));
+      return Promise.resolve(id >= 1 && id <= count ? { text: textOf(id), truncated: false } : null);
+    },
   };
   return { service, bodies, checked };
 };
@@ -257,4 +262,26 @@ test("a query without a phrase in the text is not checked, and its total is exac
   assert.equal(reply.total, 4);
   assert.equal(reply.approximate, undefined);
   assert.deepEqual(checked.all(), []);
+});
+
+test("a preview gives the stored text of a message, with what the query matches in the text marked", async () => {
+  const { service, bodies } = withTexts(2, (id) => (id === 1 ? "Your Radon Regard ships" : "nothing"));
+  const endpoint = createSearchEndpoint({ service, bodies, ready: Promise.resolve() });
+  const { port, sent, ask } = fakePort();
+  endpoint.connect(port);
+  await ask({ type: "preview", id: 1, query: "from:ann radon -ships", seq: 7 });
+  await ask({ type: "preview", id: 99, query: "radon", seq: 8 });
+  await ask({ type: "preview", id: "1", query: "radon", seq: 9 });
+  await tick();
+  const [first, unknown, ...rest] = repliesOf(sent(), "preview");
+  assert.deepEqual(first, {
+    type: "preview",
+    seq: 7,
+    id: 1,
+    text: "Your Radon Regard ships",
+    positions: [5, 6, 7, 8, 9],
+    truncated: false,
+  });
+  assert.deepEqual(unknown, { type: "preview", seq: 8, id: 99, text: null, positions: [], truncated: false });
+  assert.deepEqual(rest, [], "a malformed request gets no answer");
 });

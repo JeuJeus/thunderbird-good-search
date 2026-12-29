@@ -406,3 +406,13 @@ test("a stored snapshot that is no valid one is ignored, and the index rebuilt",
   assert.deepEqual(find(env, "radon"), [1]);
   assert.deepEqual(env.api.textRequests, []);
 });
+
+test("storedText gives the stored text of a Message-ID, and says when only its start is stored", async () => {
+  const long = "radon ".repeat(5000);
+  const env = await setup({ mail: [header(1, inbox, { body: "short one" }), header(2, inbox, { body: long })] });
+  assert.deepEqual(await env.bodies.storedText("1@example.com"), { text: "short one", truncated: false });
+  const cut = must(await env.bodies.storedText("2@example.com"));
+  assert.equal(cut.truncated, true);
+  assert.equal(cut.text.length, 20_000);
+  assert.equal(await env.bodies.storedText("nope@example.com"), null);
+});

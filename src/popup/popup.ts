@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { actionForKey, moveSelection, type KeyAction } from "./keys.ts";
+import { actionForKey, isPeekKey, moveSelection, type KeyAction } from "./keys.ts";
 import { statusText } from "./status.ts";
 import { cell } from "../core/cell.ts";
 import {
@@ -10,6 +10,7 @@ import {
   displayTags,
   accountColors,
   formatDate,
+  formatDateTime,
   type Highlighted,
 } from "../core/display.ts";
 import { TAG_SEPARATOR, type MessageRecord } from "../core/record.ts";
@@ -24,11 +25,16 @@ const LAST_QUERY = "good-search:last-query";
 const RESEARCH_WHILE_INDEXING_MS = 1000;
 const NOTICE_MS = 5000;
 const MIDDLE_BUTTON = 1;
+/** Ctrl held this long shows the preview: a Ctrl+key shortcut typed quickly does not flash it. */
+const PEEK_DELAY_MS = 250;
 
 const input = byId("query", HTMLInputElement);
 const list = byId("results", HTMLUListElement);
 const statusLine = byId("status", HTMLElement);
 const suggestionList = byId("suggestions", HTMLUListElement);
+const preview = byId("preview", HTMLElement);
+const previewHead = byId("preview-head", HTMLElement);
+const previewText = byId("preview-text", HTMLElement);
 
 interface SuggestionState {
   readonly seq: number;
@@ -197,6 +203,95 @@ const renderSelection = ({ scroll = true }: { readonly scroll?: boolean } = {}):
   row?.setAttribute("aria-selected", "true");
   if (scroll) row?.scrollIntoView({ block: "nearest" });
   input.setAttribute("aria-activedescendant", row?.id ?? "");
+  requestPreview();
+};
+
+// --- preview ---------------------------------------------------------------
+
+interface PeekState {
+  /** The timer that shows the preview once Ctrl has been held long enough. */
+  readonly timer: ReturnType<typeof setTimeout> | undefined;
+  readonly shown: boolean;
+  /** The message shown, and the number of the last request (older replies are dropped). */
+  readonly id: number | null;
+  readonly seq: number;
+}
+
+const peek = cell<PeekState>({ timer: undefined, shown: false, id: null, seq: 0 });
+
+const note = (text: string): HTMLSpanElement => el("span", "note", [text]);
+
+/** The head of the preview: subject, sender, recipients, date and place. */
+const previewHeadOf = ({ record }: ResultItem): readonly HTMLElement[] => [
+  el("div", "line", [el("span", "subject", [record.subject || "(no subject)"])]),
+  el("div", "line", [el("span", "meta", [record.author])]),
+  ...(record.recipients ? [el("div", "line", [el("span", "meta", ["To ", record.recipients])])] : []),
+  el("div", "line", [
+    el("span", "meta", placeParts(record, undefined)),
+    el("span", "date", [formatDateTime(record.date)]),
+  ]),
+];
+
+/** Ask for the text of the selected message, if the preview is shown and shows another. */
+const requestPreview = (): void => {
+  const { shown, id } = peek.get();
+  if (!shown) return;
+  const { results, selected } = state.get();
+  const hit = results[selected];
+  if (!hit) {
+    peek.update((current) => ({ ...current, id: null }));
+    previewHead.replaceChildren();
+    previewText.replaceChildren(note("No message selected."));
+    return;
+  }
+  if (hit.record.id === id) return;
+  const seq = peek.get().seq + 1;
+  peek.update((current) => ({ ...current, id: hit.record.id, seq }));
+  previewHead.replaceChildren(...previewHeadOf(hit));
+  previewText.replaceChildren(note("…"));
+  send({ type: "preview", id: hit.record.id, query: input.value, seq });
+};
+
+const showPreviewText = (message: Extract<BackgroundMessage, { readonly type: "preview" }>): void => {
+  if (message.seq !== peek.get().seq) return;
+  if (message.text === null) {
+    previewText.replaceChildren(
+      note("No text stored for this message: Text is off for its folder, or it has not been read yet."),
+    );
+    return;
+  }
+  previewText.replaceChildren(
+    ...highlighted(message.text, message.positions),
+    ...(message.truncated ? ["\n\n", note("Only the start of the text is stored.")] : []),
+  );
+  const first = previewText.querySelector("mark");
+  if (first) first.scrollIntoView({ block: "center" });
+  else previewText.scrollTo({ top: 0 });
+};
+
+const startPeek = (): void => {
+  const { timer, shown } = peek.get();
+  if (timer !== undefined || shown) return;
+  peek.update((current) => ({
+    ...current,
+    timer: setTimeout(() => {
+      peek.update((now) => ({ ...now, timer: undefined, shown: true, id: null }));
+      setHidden(preview, false);
+      requestPreview();
+    }, PEEK_DELAY_MS),
+  }));
+};
+
+/** Forget a peek that has not shown yet: another key came with Ctrl. */
+const cancelPendingPeek = (): void => {
+  clearTimeout(peek.get().timer);
+  peek.update((current) => ({ ...current, timer: undefined }));
+};
+
+const endPeek = (): void => {
+  cancelPendingPeek();
+  peek.update((current) => ({ ...current, shown: false, id: null }));
+  setHidden(preview, true);
 };
 
 /** Rebuild the result list; `scroll` brings the selected row into view (not on a mere refresh). */
@@ -374,6 +469,7 @@ port.onMessage.addListener((raw) => {
   const message = raw as BackgroundMessage;
   if (message.type === "results") showResults(message);
   else if (message.type === "suggestions") showSuggestions(message);
+  else if (message.type === "preview") showPreviewText(message);
   else {
     change({ status: message.status });
     showStatusLine();
@@ -428,11 +524,22 @@ const perform = (action: KeyAction): void => {
 };
 
 input.addEventListener("keydown", (event) => {
+  if (isPeekKey(event)) {
+    if (!event.repeat) startPeek();
+    return;
+  }
+  cancelPendingPeek();
   const action = actionForKey(event, state.get().openMode);
   if (!action) return;
   event.preventDefault();
   perform(action);
 });
+
+// Releasing Ctrl, or leaving the window, ends the preview.
+window.addEventListener("keyup", (event) => {
+  if (event.key === "Control") endPeek();
+});
+window.addEventListener("blur", endPeek);
 
 // Account colors follow the accounts' order in the folder pane; tags have their own.
 void Promise.all([

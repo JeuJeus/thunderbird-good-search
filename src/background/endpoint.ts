@@ -13,6 +13,9 @@ import type { SearchOutcome, SearchResult } from "../core/search.ts";
 import { createSearchSession, type IndexSnapshot, type SearchSession } from "../core/session.ts";
 import type { BodyIndex } from "../core/body-index.ts";
 import { isCheckablePhrase } from "../core/phrase.ts";
+import type { MessageRecord } from "../core/record.ts";
+import { highlightAll } from "../core/snippet.ts";
+import type { StoredText } from "./body-service.ts";
 import { parseQuery, searchesText } from "../core/query.ts";
 import { buildVocabulary, suggest, type Vocabulary } from "../core/suggest.ts";
 import type { BackgroundMessage, HeaderStatus, Status, TextStatus } from "../protocol.ts";
@@ -30,7 +33,7 @@ export const VOCABULARY_REFRESH_MS = 2000;
 
 /** What the endpoint needs of the index service (background/service.ts). */
 export interface HeaderSource {
-  readonly index: { readonly snapshot: () => IndexSnapshot };
+  readonly index: { readonly snapshot: () => IndexSnapshot; readonly get: (id: number) => MessageRecord | undefined };
   readonly status: () => HeaderStatus;
   readonly subscribe: (fn: () => void) => () => void;
 }
@@ -42,6 +45,7 @@ export interface TextSource {
   readonly subscribe: (fn: () => void) => () => void;
   readonly snippets: (results: readonly SearchResult[]) => Promise<ReadonlyMap<number, Highlighted>>;
   readonly phraseMisses: (results: readonly SearchResult[]) => Promise<ReadonlySet<number>>;
+  readonly storedText: (key: string) => Promise<StoredText | null>;
 }
 
 export interface SearchEndpoint {
@@ -166,6 +170,12 @@ const cursorOf = (message: Readonly<Record<string, unknown>>, query: string): nu
   return typeof cursor === "number" && Number.isInteger(cursor) ? clamp(cursor, 0, query.length) : query.length;
 };
 
+/** The values of the terms of `query` that match in message text: what a preview marks. */
+const textValuesOf = (query: string): readonly string[] =>
+  parseQuery(query)
+    .terms.filter((term) => !term.negate && searchesText(term))
+    .map(({ value }) => value);
+
 const seqOf = (message: Readonly<Record<string, unknown>>): number =>
   typeof message["seq"] === "number" ? message["seq"] : 0;
 
@@ -199,6 +209,17 @@ export const createSearchEndpoint = ({
     );
     return searchChecked({ run, limit, misses, hasPhrase });
   };
+  /** The stored text of message `id`, with what `query` matches in it. */
+  const previewOf = async (
+    id: number,
+    query: string,
+  ): Promise<{ readonly text: string | null; readonly positions: readonly number[]; readonly truncated: boolean }> => {
+    const key = service.index.get(id)?.headerMessageId;
+    const stored = bodies && key ? await bodies.storedText(key).catch(() => null) : null;
+    if (!stored) return { text: null, positions: [], truncated: false };
+    return { ...stored, positions: highlightAll(stored.text, textValuesOf(query)) };
+  };
+
   const status = (): Status => (bodies ? { ...service.status(), text: bodies.status() } : service.status());
 
   return {
@@ -253,10 +274,18 @@ export const createSearchEndpoint = ({
         });
       };
 
+      const answerPreview = async (message: Readonly<Record<string, unknown>>): Promise<void> => {
+        await ready;
+        const { id } = message;
+        if (typeof id !== "number" || !Number.isInteger(id)) return;
+        post({ type: "preview", seq: seqOf(message), id, ...(await previewOf(id, searchRequest(message).query)) });
+      };
+
       port.onMessage.addListener((message) => {
         if (!isRecord(message)) return;
         if (message["type"] === "suggest") void answerSuggest(message);
         else if (message["type"] === "search") void answerSearch(message);
+        else if (message["type"] === "preview") void answerPreview(message);
       });
     },
   };

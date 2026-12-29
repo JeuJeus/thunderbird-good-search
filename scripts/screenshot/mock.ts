@@ -6,7 +6,8 @@
 import { createBodyIndex, tokenize } from "../../src/core/body-index.ts";
 import { prepare } from "../../src/core/search.ts";
 import { createSearchSession } from "../../src/core/session.ts";
-import { snippet } from "../../src/core/snippet.ts";
+import { highlightAll, snippet } from "../../src/core/snippet.ts";
+import { parseQuery, searchesText } from "../../src/core/query.ts";
 import { buildVocabulary, suggest } from "../../src/core/suggest.ts";
 import type { BackgroundMessage, PopupMessage } from "../../src/protocol.ts";
 import type { Messenger, Port } from "../../src/thunderbird.ts";
@@ -38,6 +39,20 @@ const answer = (message: PopupMessage): BackgroundMessage => {
       type: "suggestions",
       seq: message.seq,
       ...suggest({ input: message.query, cursor: message.cursor, vocabulary, now: NOW }),
+    };
+  }
+  if (message.type === "preview") {
+    const text = texts.get(message.id) ?? null;
+    const values = parseQuery(message.query, NOW)
+      .terms.filter((term) => !term.negate && searchesText(term))
+      .map(({ value }) => value);
+    return {
+      type: "preview",
+      seq: message.seq,
+      id: message.id,
+      text,
+      positions: text ? highlightAll(text, values) : [],
+      truncated: false,
     };
   }
   const { total, results } = session.search(index, message.query, { now: NOW, body });

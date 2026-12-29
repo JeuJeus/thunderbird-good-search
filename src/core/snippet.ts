@@ -80,6 +80,18 @@ const markedIn = (norm: string, words: readonly QueryWord[], start: number, end:
   return [...marked].sort((a, b) => a - b);
 };
 
+/** The distinct query words of `values`. */
+const wordsOf = (values: readonly string[]): readonly QueryWord[] => [
+  ...new Map(values.flatMap(bodyWords).map((word) => [JSON.stringify(word), word])).values(),
+];
+
+/** Every position of `text` that a match of one of `values` covers, like snippet() marks them: for a whole text. */
+export const highlightAll = (
+  text: string,
+  values: readonly string[],
+  norm: string = normalize(text),
+): readonly number[] => markedIn(norm, wordsOf(values), 0, text.length);
+
 /**
  * A piece of `text` around the first place where one of `values` (normalized
  * query terms) matches, with every match in it highlighted, like the body index
@@ -93,8 +105,7 @@ export const snippet = (
   norm: string = normalize(text),
 ): Highlighted | null => {
   if (!text) return null;
-  const unique = new Map(values.flatMap(bodyWords).map((word) => [JSON.stringify(word), word]));
-  const words = [...unique.values()];
+  const words = wordsOf(values);
   const first = firstMatchAt(norm, words);
   if (first < 0) return null;
 
