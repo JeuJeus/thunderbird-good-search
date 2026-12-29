@@ -58,6 +58,8 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
         .map((m) => [m.id, m]),
     );
   const textRequests = [];
+  const textPartsOf = (message) =>
+    message.parts ?? (message.body === undefined ? [] : [{ contentType: "text/plain", content: message.body }]);
   const getFull = async (id, options = {}) => {
     textRequests.push(id);
     const message = byId().get(id);
@@ -73,8 +75,7 @@ export const fakeApi = ({ folders, messages, pageSize = 2 }) => {
       };
     }
     if (message.mime) return message.mime;
-    const texts =
-      message.parts ?? (message.body === undefined ? [] : [{ contentType: "text/plain", content: message.body }]);
+    const texts = textPartsOf(message);
     return {
       contentType: "multipart/mixed",
       ...(message.encrypted ? { decryptionStatus: "success" } : {}),

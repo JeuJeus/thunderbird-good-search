@@ -48,6 +48,7 @@ const FLIPPED = { after: "before", before: "after" };
 const ABSOLUTE_DATE = /^(\d{4})(?:[-/.](\d{1,2})(?:[-/.](\d{1,2}))?)?$/;
 const AGE = /^(\d+)([dwmy])$/i;
 const MINUTE_MS = 60_000;
+const DAYS_PER_WEEK = 7;
 
 /** Start of the given local day, or null if there is no such day. */
 const localDate = (year, month, day) => {
@@ -59,7 +60,7 @@ const localDate = (year, month, day) => {
 const ago = (now, count, unit) => {
   const date = new Date(now);
   if (unit === "d") date.setDate(date.getDate() - count);
-  else if (unit === "w") date.setDate(date.getDate() - 7 * count);
+  else if (unit === "w") date.setDate(date.getDate() - DAYS_PER_WEEK * count);
   else if (unit === "m") date.setMonth(date.getMonth() - count);
   else date.setFullYear(date.getFullYear() - count);
   return date.getTime();
@@ -87,29 +88,29 @@ const unquote = (raw) => {
   return { quoted, text: quoted ? raw.replace(/^"|"$/g, "") : raw };
 };
 
-const parseToken = (token, now) => {
-  const negate = token.length > 1 && token.startsWith("-");
-  const body = negate ? token.slice(1) : token;
-  const [, prefix = "", rest = ""] = body.match(PREFIXED) ?? [];
-  const key = prefix.toLowerCase();
+/** `is:unread` and the like: a filter on a message flag, or undefined if `rest` names none. */
+const parseFlag = (rest, negate) => {
+  const known = FLAG_VALUES[rest.toLowerCase()];
+  if (!known) return undefined;
+  const [flag, value] = known;
+  return { kind: "flag", flag, value: negate ? !value : value };
+};
 
-  if (key === "is" && FLAG_VALUES[rest.toLowerCase()]) {
-    const [flag, value] = FLAG_VALUES[rest.toLowerCase()];
-    return { kind: "flag", flag, value: negate ? !value : value };
-  }
+/** `has:attachment`, or undefined if `rest` names nothing a message can have. */
+const parseHas = (rest, negate) => {
+  const what = HAS_VALUES[rest.toLowerCase()];
+  return what ? { kind: "has", what, value: !negate } : undefined;
+};
 
-  if (key === "has" && HAS_VALUES[rest.toLowerCase()]) {
-    return { kind: "has", what: HAS_VALUES[rest.toLowerCase()], value: !negate };
-  }
+/** `after:2025-01`, `older:6m` and the like: a date filter, or null while its value is incomplete. */
+const parseDate = (op, rest, negate, now) => {
+  const at = parseDateValue(rest, now);
+  return at === null ? null : { kind: "date", op: negate ? FLIPPED[op] : op, at };
+};
 
-  if (DATE_PREFIXES[key]) {
-    const at = parseDateValue(rest, now);
-    const op = DATE_PREFIXES[key];
-    return at === null ? null : { kind: "date", op: negate ? FLIPPED[op] : op, at };
-  }
-
-  const field = FIELD_PREFIXES[key];
-  const { quoted, text } = unquote(field ? rest : body);
+/** A word or phrase to match, in `field` or any field; null if there is nothing to match. */
+const parseTerm = (field, raw, negate) => {
+  const { quoted, text } = unquote(raw);
   if (!text) return null;
   const value = normalize(text);
   const term = { kind: "term", field: field ?? "any", value, raw: text, exact: quoted, negate };
@@ -117,6 +118,22 @@ const parseToken = (token, now) => {
   // Wildcards: the literal pieces between the stars. Nothing but stars matches anything: drop it.
   const segments = value.split("*").filter(Boolean);
   return segments.length ? { ...term, wildcard: true, segments } : null;
+};
+
+/** What the `key:` before a value parses it as, if it is not a field. */
+const FILTER_PARSERS = { is: parseFlag, has: parseHas };
+
+const parseToken = (token, now) => {
+  const negate = token.length > 1 && token.startsWith("-");
+  const body = negate ? token.slice(1) : token;
+  const [, prefix = "", rest = ""] = body.match(PREFIXED) ?? [];
+  const key = prefix.toLowerCase();
+
+  const filter = FILTER_PARSERS[key]?.(rest, negate);
+  if (filter) return filter;
+  if (DATE_PREFIXES[key]) return parseDate(DATE_PREFIXES[key], rest, negate, now);
+  const field = FIELD_PREFIXES[key];
+  return parseTerm(field, field ? rest : body, negate);
 };
 
 const addTo = (query, { kind, ...item }) => {
@@ -160,10 +177,13 @@ export const searchesText = (term) =>
 const implies = (term, previous, withText) => {
   if (term.wildcard || previous.wildcard) return sameTerm(term, previous);
   if (term.field !== previous.field) return false;
-  if (withText && searchesText(term))
-    return searchesText(previous) && term.value.startsWith(previous.value) && (term.exact || !previous.exact);
+  if (withText && searchesText(term)) return impliesInText(term, previous);
   return previous.exact ? term.exact && term.value.includes(previous.value) : isSubsequence(previous.value, term.value);
 };
+
+/** `implies` for a term looked up in the message text, where words match as word prefixes. */
+const impliesInText = (term, previous) =>
+  searchesText(previous) && term.value.startsWith(previous.value) && (term.exact || !previous.exact);
 
 const sameTerm = (a, b) => a.field === b.field && a.value === b.value && a.exact === b.exact;
 
@@ -173,16 +193,17 @@ const sameTerm = (a, b) => a.field === b.field && a.value === b.value && a.exact
  * `withText`: both were searched with a body index, so terms matched the message text too.
  */
 export const refines = (next, previous, { withText = false } = {}) => {
-  const positive = next.terms.filter((t) => !t.negate);
-  const negative = next.terms.filter((t) => t.negate);
+  const positive = next.terms.filter((term) => !term.negate);
+  const negative = next.terms.filter((term) => term.negate);
   return (
     Object.entries(previous.flags).every(([flag, value]) => next.flags[flag] === value) &&
     Object.entries(previous.has).every(([what, value]) => next.has[what] === value) &&
-    previous.dates.every((old) =>
-      next.dates.some((d) => d.op === old.op && (old.op === "after" ? d.at >= old.at : d.at <= old.at)),
-    ) &&
+    previous.dates.every((old) => next.dates.some((date) => narrowsDate(date, old))) &&
     previous.terms.every((old) =>
-      old.negate ? negative.some((t) => sameTerm(t, old)) : positive.some((t) => implies(t, old, withText)),
+      old.negate ? negative.some((term) => sameTerm(term, old)) : positive.some((term) => implies(term, old, withText)),
     )
   );
 };
+
+/** Whether date filter `date` keeps no message that `old` drops. */
+const narrowsDate = (date, old) => date.op === old.op && (old.op === "after" ? date.at >= old.at : date.at <= old.at);

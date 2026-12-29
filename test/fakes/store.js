@@ -29,9 +29,12 @@ export const fakeStore = (records = [], meta = {}, bodyList = []) => {
   };
 };
 
-export const fakeSession = (current = false) => ({
-  isCurrent: async () => current,
-  claim: async () => {
-    current = true;
-  },
-});
+export const fakeSession = (current = false) => {
+  let claimed = current;
+  return {
+    isCurrent: async () => claimed,
+    claim: async () => {
+      claimed = true;
+    },
+  };
+};

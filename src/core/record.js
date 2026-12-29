@@ -34,17 +34,22 @@ export const toRecord = (header) => ({
   headerMessageId: header.headerMessageId ?? "",
   subject: capped(header.subject ?? "", MAX_FIELD_LENGTH.subject),
   author: capped(header.author ?? "", MAX_FIELD_LENGTH.author),
-  recipients: capped(
-    joinAddresses(header.recipients ?? [], header.ccList ?? [], header.bccList ?? []),
-    MAX_FIELD_LENGTH.recipients,
-  ),
+  recipients: capped(recipientsOf(header), MAX_FIELD_LENGTH.recipients),
   date: header.date ? new Date(header.date).getTime() : 0,
   read: Boolean(header.read),
   flagged: Boolean(header.flagged),
   tags: header.tags ?? [],
   // Only the headers were downloaded (a POP option): there is no text to read.
   headersOnly: Boolean(header.headersOnly),
-  folderId: header.folder?.id,
-  accountId: header.folder?.accountId,
-  folder: folderPath(header.folder?.path),
+  ...placeFieldsOf(header.folder),
+});
+
+/** To, Cc and Bcc of a header, as one list. */
+const recipientsOf = ({ recipients, ccList, bccList }) => joinAddresses(recipients ?? [], ccList ?? [], bccList ?? []);
+
+/** Where a message lives, from its header's folder (missing for messages outside folders). */
+const placeFieldsOf = (folder) => ({
+  folderId: folder?.id,
+  accountId: folder?.accountId,
+  folder: folderPath(folder?.path),
 });

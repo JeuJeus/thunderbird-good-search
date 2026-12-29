@@ -46,7 +46,7 @@ const fakeCanvas = (drawn) => (size) => ({
 
 test("drawIcon draws the progress arc from the top, clockwise, and the percentage inside", () => {
   const drawn = [];
-  drawIcon(fakeCanvas(drawn)(32).getContext(), 32, { color: "#000", fraction: 0.42 });
+  drawIcon(fakeCanvas(drawn)(32), 32, { color: "#000", fraction: 0.42 });
   const [, progress, , label] = drawn;
   assert.deepEqual(progress.slice(5), [-Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * 0.42]);
   assert.equal(label[1], "42");

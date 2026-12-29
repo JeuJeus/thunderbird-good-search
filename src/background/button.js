@@ -11,12 +11,18 @@ const HEADER_COLOR = "#0a84ff";
 const TEXT_COLOR = "#6b6a72";
 export const BUTTON_THROTTLE_MS = 1000;
 const ICON_PATH = "icons/icon.svg";
-const ICON_SIZES = [16, 32];
+/** The toolbar icon's size in px, drawn at it and twice it (for high-resolution screens). */
+const TOOLBAR_ICON_PX = 16;
+const ICON_SIZES = [TOOLBAR_ICON_PX, 2 * TOOLBAR_ICON_PX];
+const PERCENT = 100;
+/** The most the share done gets before it is done: 99%, never a full ring that is not. */
+const MAX_FRACTION_BEFORE_DONE = 0.99;
 
-const count = (n) => n.toLocaleString();
-/** The share done, 0..0.99: never full before it is done. */
-const fractionOf = (done, total) => Math.min(0.99, done / Math.max(1, total));
-const percent = (fraction) => `${Math.floor(100 * fraction)}%`;
+const count = (number) => number.toLocaleString();
+/** The share done, 0..MAX_FRACTION_BEFORE_DONE. */
+const fractionOf = (done, total) => Math.min(MAX_FRACTION_BEFORE_DONE, done / Math.max(1, total));
+const wholePercent = (fraction) => Math.floor(PERCENT * fraction);
+const percent = (fraction) => `${wholePercent(fraction)}%`;
 
 /** The tooltip line about the message text, or null when there is nothing to say yet. */
 const textLine = (text) => {
@@ -58,57 +64,75 @@ export const buttonFor = (status) => {
 };
 
 /** A ring's look in whole percent, so the icon is only redrawn when that changes. */
-const ringKey = (ring) =>
-  ring ? `${ring.color}:${ring.fraction === null ? "-" : Math.floor(100 * ring.fraction)}` : "";
+const ringKey = (ring) => (ring ? `${ring.color}:${ring.fraction === null ? "-" : wholePercent(ring.fraction)}` : "");
 
 /** Icons smaller than this show no number: it could not be read. */
 const MIN_LABEL_SIZE = 24;
 
 /** The number shown in the icon: whole percent done, or "…" while loading. */
-export const iconLabel = ({ fraction }) => (fraction === null ? "…" : String(Math.floor(100 * fraction)));
+export const iconLabel = ({ fraction }) => (fraction === null ? "…" : String(wholePercent(fraction)));
+
+/** The icon is designed on a grid of this many px, and scaled to each size. */
+const ICON_GRID = 32;
+const FULL_TURN = 2 * Math.PI;
+const TOP = -Math.PI / 2;
+/** The ring's part still to do is drawn this opaque. */
+const TRACK_ALPHA = 0.35;
+/** In grid px: with a number, and at small sizes without one (a thicker ring, a smaller disk). */
+const SHAPES = {
+  labeled: { ringWidth: 3.5, ringRadius: 14, diskRadius: 10.5 },
+  plain: { ringWidth: 5, ringRadius: 13, diskRadius: 7 },
+};
+/** Two digits fill the disk; one digit gets the same size, not a bigger one. */
+const LABEL_FONT_SIZE = { oneDigit: 13, more: 12 };
+/** Digits sit this much lower than the center, to look centered. */
+const LABEL_DROP = 0.5;
+const LABEL_COLOR = "#fff";
 
 /**
- * Draw the indexing icon at `size` px (a 32×32 grid, scaled): a ring around
- * the edge, filled in the ring's color from the top, clockwise, by the share
- * done, around a disk in that color showing the percentage in white, readable
- * on light and dark toolbars alike. Below MIN_LABEL_SIZE px digits cannot be
- * read: the ring is drawn thicker there, around a plain disk.
+ * Draw the indexing icon on `canvas`, `size` px square: a ring around the edge,
+ * filled in the ring's color from the top, clockwise, by the share done, around
+ * a disk in that color showing the percentage in white, readable on light and
+ * dark toolbars alike. Below MIN_LABEL_SIZE px digits cannot be read: the ring
+ * is drawn thicker there, around a plain disk. Returns the drawing context.
  */
-export const drawIcon = (ctx, size, ring) => {
-  const scale = size / 32;
+export const drawIcon = (canvas, size, ring) => {
+  const ctx = canvas.getContext("2d");
+  const scale = size / ICON_GRID;
   const labeled = size >= MIN_LABEL_SIZE;
-  const center = 16 * scale;
-  const top = -Math.PI / 2;
+  const shape = labeled ? SHAPES.labeled : SHAPES.plain;
+  const center = (ICON_GRID / 2) * scale;
+  const radius = shape.ringRadius * scale;
   ctx.clearRect(0, 0, size, size);
   ctx.strokeStyle = ring.color;
   ctx.fillStyle = ring.color;
-  ctx.lineWidth = (labeled ? 3.5 : 5) * scale;
+  ctx.lineWidth = shape.ringWidth * scale;
   ctx.lineCap = "butt";
-  const radius = (labeled ? 14 : 13) * scale;
 
-  ctx.globalAlpha = 0.35;
+  ctx.globalAlpha = TRACK_ALPHA;
   ctx.beginPath();
-  ctx.arc(center, center, radius, 0, 2 * Math.PI);
+  ctx.arc(center, center, radius, 0, FULL_TURN);
   ctx.stroke();
   ctx.globalAlpha = 1;
   if (ring.fraction) {
     ctx.beginPath();
-    ctx.arc(center, center, radius, top, top + 2 * Math.PI * ring.fraction);
+    ctx.arc(center, center, radius, TOP, TOP + FULL_TURN * ring.fraction);
     ctx.stroke();
   }
 
   ctx.beginPath();
-  ctx.arc(center, center, (labeled ? 10.5 : 7) * scale, 0, 2 * Math.PI);
+  ctx.arc(center, center, shape.diskRadius * scale, 0, FULL_TURN);
   ctx.fill();
-  if (!labeled) return;
+  if (!labeled) return ctx;
 
   const label = iconLabel(ring);
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = LABEL_COLOR;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  // Two digits fill the disk; one digit gets the same size, not a bigger one.
-  ctx.font = `bold ${Math.round((label.length > 1 ? 12 : 13) * scale)}px sans-serif`;
-  ctx.fillText(label, center, center + 0.5 * scale);
+  const fontSize = label.length > 1 ? LABEL_FONT_SIZE.more : LABEL_FONT_SIZE.oneDigit;
+  ctx.font = `bold ${Math.round(fontSize * scale)}px sans-serif`;
+  ctx.fillText(label, center, center + LABEL_DROP * scale);
+  return ctx;
 };
 
 const offscreenCanvas = (size) => new OffscreenCanvas(size, size);
@@ -129,13 +153,8 @@ export const createButton = ({
 
   const iconFor = (ring) => {
     if (!ring) return { path: ICON_PATH };
-    const imageData = {};
-    for (const size of ICON_SIZES) {
-      const ctx = createCanvas(size).getContext("2d");
-      drawIcon(ctx, size, ring);
-      imageData[size] = ctx.getImageData(0, 0, size, size);
-    }
-    return { imageData };
+    const imageOf = (size) => drawIcon(createCanvas(size), size, ring).getImageData(0, 0, size, size);
+    return { imageData: Object.fromEntries(ICON_SIZES.map((size) => [size, imageOf(size)])) };
   };
 
   const apply = async () => {

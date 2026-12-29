@@ -22,20 +22,25 @@ export const segments = (text, positions = []) => {
 export const displayPlace = ({ account, folder }, positions = []) => {
   const offset = account ? account.length + 1 : 0;
   return {
-    account: { text: account ?? "", positions: positions.filter((p) => p < offset - 1) },
-    folder: { text: folder, positions: positions.filter((p) => p >= offset).map((p) => p - offset) },
+    account: { text: account ?? "", positions: positions.filter((position) => position < offset - 1) },
+    folder: {
+      text: folder,
+      positions: positions.filter((position) => position >= offset).map((position) => position - offset),
+    },
   };
 };
 
 /** Split highlight positions in a record's tag text (record.js tagTextOf) between its tag names. */
 export const displayTags = (names = [], positions = [], separator = ", ") => {
-  let start = 0;
-  return names.map((name) => {
-    const end = start + name.length;
-    const part = { text: name, positions: positions.filter((p) => p >= start && p < end).map((p) => p - start) };
-    start = end + separator.length;
-    return part;
-  });
+  const starts = names.map((_, i) =>
+    names.slice(0, i).reduce((offset, before) => offset + before.length + separator.length, 0),
+  );
+  return names.map((name, i) => ({
+    text: name,
+    positions: positions
+      .filter((position) => position >= starts[i] && position < starts[i] + name.length)
+      .map((position) => position - starts[i]),
+  }));
 };
 
 // Colors that tell accounts apart, readable in light and dark mode; the most distinct first.
@@ -70,9 +75,12 @@ export const displayAuthor = (author, positions = []) => {
   const name = quoted ? rawName.slice(1, -1) : rawName;
   const start = author.indexOf(rawName) + (quoted ? 1 : 0);
   const end = start + name.length;
-  if (!name || positions.some((p) => p < start || p >= end)) return full;
-  return { text: name, positions: positions.map((p) => p - start) };
+  if (!name || positions.some((position) => position < start || position >= end)) return full;
+  return { text: name, positions: positions.map((position) => position - start) };
 };
+
+/** Mail from up to this many days ago shows its weekday: with 7, last week's Tuesday would read like today's week. */
+const WEEKDAY_DAYS = 6;
 
 const DAY = { year: "numeric", month: "numeric", day: "numeric" };
 const YEAR = { year: "numeric" };
@@ -103,7 +111,7 @@ export const formatDate = (date, now, { locale, timeZone } = {}) => {
   const sameIn = (options) => format(options) === formatterFor(locale, timeZone, options).format(now);
 
   if (sameIn(DAY)) return format(TIME);
-  if (date <= now && now - date < 6 * DAY_MS) return format(WEEKDAY);
+  if (date <= now && now - date < WEEKDAY_DAYS * DAY_MS) return format(WEEKDAY);
   if (sameIn(YEAR)) return format(DAY_AND_MONTH);
   return format(FULL_DATE);
 };

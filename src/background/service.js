@@ -16,10 +16,10 @@ import { createQueue } from "./async.js";
 
 const DONE_FOLDERS = "doneFolders";
 
-const idsOf = (headers) => headers.map((h) => h.id);
+const idsOf = (headers) => headers.map((header) => header.id);
 
 const sameValue = (a, b) =>
-  a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]));
+  a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => item === b[i]));
 
 /** Whether `labeled` adds nothing to `record` that it does not have already. */
 const sameLabels = (record, labeled) => Object.keys(labeled).every((key) => sameValue(record[key], labeled[key]));
@@ -87,12 +87,12 @@ export const createIndexService = ({
       skip: (folderId) => doneFolders.has(folderId),
       include: (folder) => includes({ accountId: folder.accountId, folder: folderPath(folder.path) }),
       onPage: async (records) => {
-        records.forEach((r) => seen.add(r.id));
+        records.forEach((record) => seen.add(record.id));
         await upsert(records);
       },
       onFolderDone: markFolderDone,
-      onProgress: (p) => {
-        progress = p;
+      onProgress: (crawled) => {
+        progress = crawled;
         notify();
       },
       onError: (folderId, error) => log(`[good-search] could not index folder ${folderId}:`, error),

@@ -31,41 +31,39 @@ const subFoldersOf = (account) => account.rootFolder?.subFolders ?? account.fold
  * `searched`/`textRead` are the effective states; `*Locked` is true where an
  * exclusion of a parent decides them, so the row cannot change them.
  */
-export const rowsOf = (accounts, settings) => {
-  const rows = [];
-  const add = (accountId, path, name, depth, type) => {
-    const effective = exclusionOf(settings, accountId, path);
-    const own = ownExclusionOf(settings, accountId, path);
-    rows.push({
-      key: rowKey(accountId, path),
-      accountId,
-      path,
-      name,
-      depth,
-      ...(type ? { type } : {}),
-      own,
-      hasChildren: false,
-      searched: effective !== "search",
-      textRead: effective === null,
-      searchLocked: effective === "search" && own !== "search",
-      textLocked: effective === "search" || (effective === "text" && own !== "text"),
-    });
-  };
-  const walk = (accountId, folders, depth) => {
-    for (const folder of folders) {
-      add(accountId, folderPath(folder.path), folder.name, depth);
-      const children = folder.subFolders ?? [];
-      rows.at(-1).hasChildren = children.length > 0;
-      walk(accountId, children, depth + 1);
-    }
-  };
-  for (const account of accounts) {
-    add(account.id, "", account.name, 0, account.type);
+export const rowsOf = (accounts, settings) =>
+  accounts.flatMap((account) => {
     const folders = subFoldersOf(account);
-    rows.at(-1).hasChildren = folders.length > 0;
-    walk(account.id, folders, 1);
-  }
-  return rows;
+    const place = { accountId: account.id, path: "", name: account.name, depth: 0, type: account.type };
+    return [rowOf(settings, place, folders.length > 0), ...folderRows(settings, account.id, folders, 1)];
+  });
+
+/** The rows of `folders` and everything inside them, at `depth` and below. */
+const folderRows = (settings, accountId, folders, depth) =>
+  folders.flatMap((folder) => {
+    const children = folder.subFolders ?? [];
+    const place = { accountId, path: folderPath(folder.path), name: folder.name, depth };
+    return [rowOf(settings, place, children.length > 0), ...folderRows(settings, accountId, children, depth + 1)];
+  });
+
+/** The row of one account or folder (`place`: {accountId, path, name, depth, type?}). */
+const rowOf = (settings, { accountId, path, name, depth, type }, hasChildren) => {
+  const effective = exclusionOf(settings, accountId, path);
+  const own = ownExclusionOf(settings, accountId, path);
+  return {
+    key: rowKey(accountId, path),
+    accountId,
+    path,
+    name,
+    depth,
+    ...(type ? { type } : {}),
+    own,
+    hasChildren,
+    searched: effective !== "search",
+    textRead: effective === null,
+    searchLocked: effective === "search" && own !== "search",
+    textLocked: effective === "search" || (effective === "text" && own !== "text"),
+  };
 };
 
 const isInside = (row, parent) =>
@@ -88,7 +86,7 @@ export const visibleRows = (rows, expanded) =>
   rows.filter((row) => ancestorKeys(row).every((key) => expanded.has(key)));
 
 /** How many folders inside `row` have an exclusion of their own: shown while it is collapsed. */
-export const exclusionsInside = (rows, row) => rows.filter((r) => r.own && isInside(r, row)).length;
+export const exclusionsInside = (rows, row) => rows.filter((other) => other.own && isInside(other, row)).length;
 
 /** The exclusion scope that turning off each switch sets. */
 const SCOPE_OF_SWITCH = { searched: "search", textRead: "text" };

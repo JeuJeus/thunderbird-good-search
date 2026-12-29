@@ -19,6 +19,8 @@ const MAX_STORED_TEXT = 20_000;
 /** Texts kept in memory for snippets, normalized: typing on shows mostly the same results. */
 const SNIPPET_CACHE_SIZE = 200;
 /** Reading one message may hang (e.g. IMAP); give up on it after this long. */
+const MS_PER_SECOND = 1000;
+
 export const READ_TIMEOUT_MS = 30_000;
 
 /** A stored or freshly read text as the body index takes it. */
@@ -206,7 +208,7 @@ export const createBodyService = ({
     }
     if (todo.length) {
       info(
-        `[good-search] read ${todo.length} texts in ${Math.round((Date.now() - started) / 1000)} s; ${failed.size} unreadable this session`,
+        `[good-search] read ${todo.length} texts in ${Math.round((Date.now() - started) / MS_PER_SECOND)} s; ${failed.size} unreadable this session`,
       );
     }
     await cleanUp();
@@ -283,16 +285,14 @@ export const createBodyService = ({
 
     /** Snippets of the texts of `results` that matched there: Map of record id to snippet. */
     async snippets(results) {
-      const wanted = results.filter((r) => r.bodyTerms.length && keyOf(r.record));
+      const wanted = results.filter((result) => result.bodyTerms.length && keyOf(result.record));
       if (wanted.length === 0) return new Map();
-      const texts = await textsOf([...new Set(wanted.map((r) => keyOf(r.record)))]);
-      const snippets = new Map();
-      for (const { record, bodyTerms } of wanted) {
+      const texts = await textsOf([...new Set(wanted.map((result) => keyOf(result.record)))]);
+      const snippetOf = ({ record, bodyTerms }) => {
         const entry = texts.get(keyOf(record));
-        const s = entry && snippet(entry.text, bodyTerms, undefined, entry.norm);
-        if (s) snippets.set(record.id, s);
-      }
-      return snippets;
+        return entry && snippet(entry.text, bodyTerms, undefined, entry.norm);
+      };
+      return new Map(wanted.map((result) => [result.record.id, snippetOf(result)]).filter(([, found]) => found));
     },
   };
 };

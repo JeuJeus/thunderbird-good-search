@@ -17,6 +17,8 @@ export const MIN_TOKEN_LENGTH = 2;
 export const MAX_TOKEN_LENGTH = 40;
 export const MAX_TOKENS_PER_DOCUMENT = 4000;
 const MATCH_CACHE_SIZE = 64;
+/** The highest count a Uint8Array holds: past it, intersect() counts in a Uint16Array. */
+const MAX_UINT8 = 0xff;
 const TOKEN_CACHE_SIZE = 256;
 
 /** The distinct normalized words of `text`, in order of first appearance. */
@@ -196,15 +198,34 @@ export const createBodyIndex = ({ compactAfter = COMPACT_AFTER } = {}) => {
    * from i to i + 1, so it reaches the end only if every list has it.
    */
   const intersect = (lists) => {
-    const set = lists.length < 255 ? new Uint8Array(keys.length) : new Uint16Array(keys.length);
-    for (let i = 0; i < lists.length; i++) {
-      for (const id of lists[i]) {
-        const docs = postings[id];
-        for (let k = 0; k < docs.length; k++) if (set[docs[k]] === i) set[docs[k]] = i + 1;
-      }
-    }
+    const set = lists.length <= MAX_UINT8 ? new Uint8Array(keys.length) : new Uint16Array(keys.length);
+    /** Move the documents in `docs` that every list before `list` has on to `list + 1`. */
+    const count = (docs, list) => {
+      for (let k = 0; k < docs.length; k++) if (set[docs[k]] === list) set[docs[k]] = list + 1;
+    };
+    for (let i = 0; i < lists.length; i++) for (const id of lists[i]) count(postings[id], i);
     if (lists.length !== 1) for (let doc = 0; doc < set.length; doc++) set[doc] = set[doc] === lists.length ? 1 : 0;
     return set;
+  };
+
+  /** The ids of the tokens a query word matches: as a prefix, or `whole`, or by its wildcard pattern. */
+  const tokensOf = (queryWord, whole) => {
+    const { word } = queryWord;
+    if (word === undefined) return tokensMatching(queryWord, whole);
+    if (!whole) return tokensWithPrefix(word);
+    return tokenIds.has(word) ? [tokenIds.get(word)] : [];
+  };
+
+  /** Per query word, the ids of the tokens it matches; none at all if one word matches nothing. */
+  const tokenListsOf = (words, exact) => {
+    const lists = [];
+    for (let i = 0; i < words.length; i++) {
+      // In an exact (quoted) term, all words but the last must occur whole.
+      const ids = tokensOf(words[i], exact && i < words.length - 1);
+      if (ids.length === 0) return [];
+      lists.push(ids);
+    }
+    return lists;
   };
 
   return {
@@ -264,21 +285,7 @@ export const createBodyIndex = ({ compactAfter = COMPACT_AFTER } = {}) => {
     match({ value, exact = false }) {
       const cacheKey = `${exact ? '"' : ""}${value}`;
       if (matchCache.has(cacheKey)) return matchCache.get(cacheKey);
-      const words = bodyWords(value);
-      const lists = [];
-      for (let i = 0; i < words.length; i++) {
-        const whole = exact && i < words.length - 1;
-        const { word } = words[i];
-        let ids;
-        if (word === undefined) ids = tokensMatching(words[i], whole);
-        else if (!whole) ids = tokensWithPrefix(word);
-        else ids = tokenIds.has(word) ? [tokenIds.get(word)] : [];
-        if (ids.length === 0) {
-          lists.length = 0;
-          break;
-        }
-        lists.push(ids);
-      }
+      const lists = tokenListsOf(bodyWords(value), exact);
       const set = lists.length ? intersect(lists) : null;
       if (matchCache.size >= MATCH_CACHE_SIZE) matchCache = new Map();
       matchCache.set(cacheKey, set);

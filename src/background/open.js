@@ -31,7 +31,7 @@ const openOnItsOwn = (api, messageId, location, windowId) =>
 /** Show the message in its folder in the (active) mail tab of the given window, or the current one. */
 const revealInFolder = async (api, messageId, windowId) => {
   const tabs = await api.mailTabs.query(windowId != null ? { windowId } : { currentWindow: true });
-  const tab = tabs.find((t) => t.active) ?? tabs[0];
+  const tab = tabs.find((candidate) => candidate.active) ?? tabs[0];
   if (!tab) return false;
   await api.tabs.update(tab.id, { active: true });
   await api.mailTabs.setSelectedMessages(tab.id, [messageId]);

@@ -17,18 +17,20 @@ const META = "meta";
 const BODY_TOKENS = "bodyTokens";
 const BODY_TEXTS = "bodyTexts";
 const SESSION_KEY = "indexSession";
+/** Databases older than this hold texts that may be decrypted: they are dropped (see DB_VERSION). */
+const FIRST_VERSION_WITHOUT_DECRYPTED_TEXT = 3;
 
 const promised = (request) =>
   new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.addEventListener("success", () => resolve(request.result));
+    request.addEventListener("error", () => reject(request.error));
   });
 
 const openDatabase = (indexedDB) => {
   const request = indexedDB.open(DB_NAME, DB_VERSION);
   request.onupgradeneeded = ({ oldVersion }) => {
     const db = request.result;
-    if (oldVersion < 3) {
+    if (oldVersion < FIRST_VERSION_WITHOUT_DECRYPTED_TEXT) {
       for (const name of [BODY_TOKENS, BODY_TEXTS]) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
     }
     if (!db.objectStoreNames.contains(RECORDS)) db.createObjectStore(RECORDS, { keyPath: "id" });
@@ -57,7 +59,7 @@ export const createIdbStore = (indexedDB = globalThis.indexedDB) => {
 
   return {
     loadAll: () => transaction([RECORDS], "readonly", (records) => records.getAll()),
-    putAll: (list) => transaction([RECORDS], "readwrite", (records) => list.forEach((r) => records.put(r))),
+    putAll: (list) => transaction([RECORDS], "readwrite", (records) => list.forEach((record) => records.put(record))),
     deleteIds: (ids) => transaction([RECORDS], "readwrite", (records) => ids.forEach((id) => records.delete(id))),
     clear: () =>
       transaction([RECORDS, META], "readwrite", (records, meta) => {

@@ -18,7 +18,7 @@ const segmentPositions = ({ segments, anchored }, token) => {
   let from = 0;
   for (let k = 0; k < segments.length; k++) {
     const at = k === 0 && anchored ? 0 : token.indexOf(segments[k], from);
-    for (let c = 0; c < segments[k].length; c++) positions.push(at + c);
+    for (let offset = 0; offset < segments[k].length; offset++) positions.push(at + offset);
     from = at + segments[k].length;
   }
   return positions;
@@ -32,7 +32,7 @@ const matchesOf = function* (text, word) {
   }
   const test = wildcardTester(word);
   for (const { 0: token, index } of text.matchAll(WORD)) {
-    if (test(token)) yield segmentPositions(word, token).map((p) => index + p);
+    if (test(token)) yield segmentPositions(word, token).map((offset) => index + offset);
   }
 };
 
@@ -47,29 +47,41 @@ export const snippet = (text, values, width = 160, norm = normalize(text)) => {
   if (!text) return null;
   const unique = new Map(values.flatMap(bodyWords).map((word) => [JSON.stringify(word), word]));
   const words = [...unique.values()];
-  let first = -1;
-  for (const word of words) {
-    const { value: match } = matchesOf(norm, word).next();
-    if (match && (first < 0 || match[0] < first)) first = match[0];
-  }
+  const first = firstMatchAt(norm, words);
   if (first < 0) return null;
 
-  let start = Math.max(0, first - CONTEXT_BEFORE);
-  if (start > 0) {
-    const space = norm.indexOf(" ", start);
-    if (space >= 0 && space < first) start = space + 1;
-  }
+  const start = windowStart(norm, first);
   const end = Math.min(text.length, start + width);
+  const prefix = start > 0 ? "…" : "";
+  return {
+    text: prefix + text.slice(start, end) + (end < text.length ? "…" : ""),
+    positions: markedIn(norm, words, start, end).map((i) => i - start + prefix.length),
+  };
+};
+
+/** Where the earliest match of any of `words` starts in `norm`, or -1. */
+const firstMatchAt = (norm, words) =>
+  words
+    .map((word) => matchesOf(norm, word).next().value?.[0] ?? -1)
+    .filter((at) => at >= 0)
+    .reduce((first, at) => (first < 0 || at < first ? at : first), -1);
+
+/** Where a snippet showing the match at `first` begins: some words before it, at a word start. */
+const windowStart = (norm, first) => {
+  const start = Math.max(0, first - CONTEXT_BEFORE);
+  if (start === 0) return 0;
+  const space = norm.indexOf(" ", start);
+  return space >= 0 && space < first ? space + 1 : start;
+};
+
+/** The positions from `start` to `end` that a match of one of `words` covers, in order. */
+const markedIn = (norm, words, start, end) => {
   const marked = new Set();
   for (const word of words) {
     for (const match of matchesOf(norm, word)) {
       if (match[0] >= end) break;
-      for (const i of match) if (i >= start && i < end) marked.add(i);
+      match.filter((i) => i >= start && i < end).forEach((i) => marked.add(i));
     }
   }
-  const prefix = start > 0 ? "…" : "";
-  return {
-    text: prefix + text.slice(start, end) + (end < text.length ? "…" : ""),
-    positions: [...marked].sort((a, b) => a - b).map((i) => i - start + prefix.length),
-  };
+  return [...marked].sort((a, b) => a - b);
 };

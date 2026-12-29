@@ -230,33 +230,46 @@ const searchTyped = () => {
   runSearch();
 };
 
-port.onMessage.addListener((message) => {
-  if (message.type === "results" && message.seq === state.seq) {
-    // The same query again (re-run while indexing) keeps the selected message
-    // selected and the list where the user scrolled it; unchanged results are not redrawn.
-    const refresh = message.query === state.query;
-    const shown = JSON.stringify(message.results);
-    const kept = refresh ? state.results[state.selected]?.record.id : undefined;
-    const at = message.results.findIndex((hit) => hit.record.id === kept);
-    Object.assign(state, {
-      query: message.query,
-      results: message.results,
-      total: message.total,
-      status: message.status,
-      searchedAt: progressOf(message.status),
-      selected: at >= 0 ? at : message.results.length ? 0 : -1,
-    });
-    if (refresh && shown === state.shown) statusLine.textContent = statusLineText();
-    else render({ scroll: !refresh });
-    state.shown = shown;
-  } else if (message.type === "suggestions" && message.seq === suggestions.seq) {
-    Object.assign(suggestions, { start: message.start, end: message.end, items: message.items, selected: 0 });
-    renderSuggestions();
-  } else if (message.type === "status") {
-    state.status = message.status;
-    statusLine.textContent = statusLineText();
-  }
-});
+/** The row to select in new results: the message `keptId` if it is still there, else the first. */
+const selectionIn = (results, keptId) => {
+  const at = results.findIndex((hit) => hit.record.id === keptId);
+  if (at >= 0) return at;
+  return results.length ? 0 : -1;
+};
+
+const showResults = (message) => {
+  if (message.seq !== state.seq) return;
+  // The same query again (re-run while indexing) keeps the selected message
+  // selected and the list where the user scrolled it; unchanged results are not redrawn.
+  const refresh = message.query === state.query;
+  const shown = JSON.stringify(message.results);
+  const kept = refresh ? state.results[state.selected]?.record.id : undefined;
+  Object.assign(state, {
+    query: message.query,
+    results: message.results,
+    total: message.total,
+    status: message.status,
+    searchedAt: progressOf(message.status),
+    selected: selectionIn(message.results, kept),
+  });
+  if (refresh && shown === state.shown) statusLine.textContent = statusLineText();
+  else render({ scroll: !refresh });
+  state.shown = shown;
+};
+
+const showSuggestions = (message) => {
+  if (message.seq !== suggestions.seq) return;
+  Object.assign(suggestions, { start: message.start, end: message.end, items: message.items, selected: 0 });
+  renderSuggestions();
+};
+
+const showStatus = (message) => {
+  state.status = message.status;
+  statusLine.textContent = statusLineText();
+};
+
+const MESSAGE_HANDLERS = { results: showResults, suggestions: showSuggestions, status: showStatus };
+port.onMessage.addListener((message) => MESSAGE_HANDLERS[message.type]?.(message));
 
 // While indexing (headers or text), re-run the search now and then so new matches show
 // up, but only once the index has grown since the last search.

@@ -46,10 +46,14 @@ const disclosure = (row) => {
   return button;
 };
 
+/** The folder tree: how far a name cell is indented, at the top level and per level below. */
+const NAME_PADDING_PX = 4;
+const INDENT_PER_LEVEL_PX = 18;
+
 const nameCell = (row, all) => {
   const cell = document.createElement("td");
   cell.className = "name";
-  cell.style.paddingLeft = `${4 + row.depth * 18}px`;
+  cell.style.paddingLeft = `${NAME_PADDING_PX + row.depth * INDENT_PER_LEVEL_PX}px`;
   const label = document.createElement("span");
   label.textContent = row.name;
   if (row.hasChildren) {

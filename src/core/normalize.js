@@ -5,24 +5,35 @@ const COMBINING_MARKS = /\p{M}/gu;
 const ASCII = /^\p{ASCII}*$/u;
 const cache = new Map();
 
+/** `candidate` if it is still one UTF-16 code unit (so positions stay put), else `fallback`. */
+const oneUnitOr = (candidate, fallback) => (candidate.length === 1 ? candidate : fallback);
+
+/** A code unit without its accents and in lower case, or as it is if that would change its length. */
 const foldUnit = (unit) => {
   let folded = cache.get(unit);
   if (folded === undefined) {
     const stripped = unit.normalize("NFD").replace(COMBINING_MARKS, "").toLowerCase();
-    const lower = unit.toLowerCase();
-    folded = stripped.length === 1 ? stripped : lower.length === 1 ? lower : unit;
+    folded = oneUnitOr(stripped, oneUnitOr(unit.toLowerCase(), unit));
     cache.set(unit, folded);
   }
   return folded;
 };
 
-/** Whether the character `c` is part of a word (a letter or digit). ASCII is checked without a regex. */
-export const isWordChar = (c) => {
-  const code = c.charCodeAt(0);
-  if (code < 128) {
-    return (code >= 48 && code <= 57) || (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
-  }
-  return WORD_CHAR.test(c);
+const ASCII_LIMIT = 0x80;
+const codeOf = (char) => char.charCodeAt(0);
+const [DIGIT_FIRST, DIGIT_LAST] = [codeOf("0"), codeOf("9")];
+const [LOWER_FIRST, LOWER_LAST] = [codeOf("a"), codeOf("z")];
+const [UPPER_FIRST, UPPER_LAST] = [codeOf("A"), codeOf("Z")];
+
+/** Whether `char` is part of a word (a letter or digit). ASCII is checked without a regex: matching calls this per character. */
+export const isWordChar = (char) => {
+  const code = codeOf(char);
+  if (code >= ASCII_LIMIT) return WORD_CHAR.test(char);
+  return (
+    (code >= DIGIT_FIRST && code <= DIGIT_LAST) ||
+    (code >= LOWER_FIRST && code <= LOWER_LAST) ||
+    (code >= UPPER_FIRST && code <= UPPER_LAST)
+  );
 };
 
 /**

@@ -2,34 +2,95 @@
 // Rough search benchmark on synthetic mail: node scripts/bench.js [count]
 import { prepare, search } from "../src/core/search.js";
 import { parseQuery } from "../src/core/query.js";
+import { createSearchSession } from "../src/core/session.js";
+import { createBodyIndex } from "../src/core/body-index.js";
 
-const count = Number(process.argv[2] ?? 100_000);
+const DEFAULT_MESSAGES = 100_000;
+const count = Number(process.argv[2] ?? DEFAULT_MESSAGES);
+
+/** Each query is timed this many times (after one warm-up run), and the mean shown. */
+const RUNS = 5;
+/** Synthetic mail: subjects end in "#<number below this>", dates go back up to this many ms (~1 year). */
+const SUBJECT_NUMBERS = 10_000;
+const MAX_AGE_MS = 3e10;
+/** One message in this many is unread, and one in this many flagged. */
+const READ_ODDS = 3;
+const FLAGGED_ODDS = 20;
+
+/** Message text: words per message, vocabulary size, messages per addAll() batch. */
+const WORDS_PER_TEXT = 200;
+const VOCABULARY_SIZE = 200_000;
+const BATCH_SIZE = 1000;
+/** Every this many messages, a text gets the words "radon" and "regard", to find as a phrase. */
+const PHRASE_EVERY = 1000;
+/** How steeply word frequency falls off: higher means a few words are used much more. */
+const ZIPF_EXPONENT = 3;
+/** Vocabulary word i is spelled from syllables by the digits of i + this offset, so none is empty. */
+const SPELLING_OFFSET = 7;
+const BYTES_PER_MB = 1_048_576;
+
+/** Column widths of the printed table. */
+const QUERY_COLUMN = 22;
+const TYPED_COLUMN = 20;
+const TEXT_QUERY_COLUMN = 18;
+const TEXT_TYPED_COLUMN = 16;
+const TIME_COLUMN = 7;
+const TEXT_TIME_COLUMN = 6;
+
 const words =
   "invoice meeting project report update weekly review budget offer contract team lunch release notes travel booking order shipped password reset newsletter".split(
     " ",
   );
 const names = "Anna Müller,Bob Smith,Carla Díaz,David Lee,Eva Novak,Frank Ocean,Greta Berg,Hiro Tanaka".split(",");
+
+// A Lehmer random number generator, seeded: every run benchmarks the same mail.
+const LEHMER_MULTIPLIER = 16807;
+const LEHMER_MODULUS = 2147483647;
 let seed = 1;
-const rand = (n) => (seed = (seed * 16807) % 2147483647) % n;
+const rand = (below) => (seed = (seed * LEHMER_MULTIPLIER) % LEHMER_MODULUS) % below;
 const pick = (list) => list[rand(list.length)];
 
-const t0 = performance.now();
+const msSince = (start) => performance.now() - start;
+const fixed = (ms, width = 0, digits = 1) => ms.toFixed(digits).padStart(width);
+
+const preparedAt = performance.now();
 const records = Array.from({ length: count }, (_, id) =>
   prepare({
     id,
     headerMessageId: `m${id}`,
-    subject: `Re: ${pick(words)} ${pick(words)} ${pick(words)} #${rand(10000)}`,
+    subject: `Re: ${pick(words)} ${pick(words)} ${pick(words)} #${rand(SUBJECT_NUMBERS)}`,
     author: `${pick(names)} <${pick(words)}@example.com>`,
     recipients: `${pick(names)} <me@example.com>, ${pick(names)} <team@example.com>`,
     folder: pick(["INBOX", "INBOX/Work", "Archive/2024", "Sent", "Lists/dev"]),
-    date: Date.now() - rand(3e10),
-    read: rand(3) > 0,
-    flagged: rand(20) === 0,
+    date: Date.now() - rand(MAX_AGE_MS),
+    read: rand(READ_ODDS) > 0,
+    flagged: rand(FLAGGED_ODDS) === 0,
   }),
 );
-console.log(`prepared ${count} records in ${(performance.now() - t0).toFixed(0)} ms`);
+console.log(`prepared ${count} records in ${fixed(msSince(preparedAt), 0, 0)} ms`);
 
-for (const q of [
+/** The mean time of RUNS searches for `input` after a warm-up, and the hits. */
+const timeSearch = (input, options) => {
+  const query = parseQuery(input);
+  search(records, query, options);
+  const start = performance.now();
+  let total = 0;
+  for (let i = 0; i < RUNS; i++) total = search(records, query, options).total;
+  return { ms: msSince(start) / RUNS, total };
+};
+
+/** The time each keystroke of typing `typed` takes, narrowing as the popup does. */
+const keystrokeTimes = (typed, options) => {
+  const session = createSearchSession();
+  const index = { version: 1, entries: records };
+  return Array.from({ length: typed.length }, (_, i) => {
+    const start = performance.now();
+    session.search(index, typed.slice(0, i + 1), options);
+    return fixed(msSince(start), 0, 0);
+  }).join(" ");
+};
+
+const HEADER_QUERIES = [
   "",
   "i",
   "inv",
@@ -40,62 +101,43 @@ for (const q of [
   "is:unread offer",
   '"weekly review"',
   "zzz",
-]) {
-  const query = parseQuery(q);
-  search(records, query);
-  const runs = 5;
-  const start = performance.now();
-  let total = 0;
-  for (let i = 0; i < runs; i++) total = search(records, query).total;
-  console.log(
-    `${JSON.stringify(q).padEnd(22)} ${((performance.now() - start) / runs).toFixed(1).padStart(7)} ms  ${total} hits`,
-  );
+];
+for (const input of HEADER_QUERIES) {
+  const { ms, total } = timeSearch(input);
+  console.log(`${JSON.stringify(input).padEnd(QUERY_COLUMN)} ${fixed(ms, TIME_COLUMN)} ms  ${total} hits`);
 }
-
-const { createSearchSession } = await import("../src/core/session.js");
 for (const typed of ["invoice march", "from:anna budget", "pr rep"]) {
-  const session = createSearchSession();
-  const index = { version: 1, entries: records };
-  const times = [];
-  for (let i = 1; i <= typed.length; i++) {
-    const start = performance.now();
-    session.search(index, typed.slice(0, i));
-    times.push(performance.now() - start);
-  }
-  console.log(
-    `typing ${JSON.stringify(typed).padEnd(20)} per keystroke ms: ${times.map((t) => t.toFixed(0)).join(" ")}`,
-  );
+  console.log(`typing ${JSON.stringify(typed).padEnd(TYPED_COLUMN)} per keystroke ms: ${keystrokeTimes(typed)}`);
 }
 
 // --- message text -----------------------------------------------------------
-const { createBodyIndex } = await import("../src/core/body-index.js");
 // A Zipf-like vocabulary: a few very common words, a long tail of rare ones.
 const syllables = "ra don re gard bi ke shi pped or der in vo ice ta mu ller ber lin pa ket lie fer ung zahl".split(
   " ",
 );
-const vocabulary = Array.from({ length: 200_000 }, (_, i) => {
-  let word = "";
-  for (let n = i + 7; n > 0; n = Math.floor(n / syllables.length)) word += syllables[n % syllables.length];
-  return word;
-});
-const zipf = () => vocabulary[Math.floor(vocabulary.length * Math.random() ** 3)];
+const spell = (number) =>
+  number > 0 ? syllables[number % syllables.length] + spell(Math.floor(number / syllables.length)) : "";
+const vocabulary = Array.from({ length: VOCABULARY_SIZE }, (_, i) => spell(i + SPELLING_OFFSET));
+const zipf = () => vocabulary[Math.floor(vocabulary.length * Math.random() ** ZIPF_EXPONENT)];
+
+const textOf = (id) => {
+  const distinct = new Set(Array.from({ length: WORDS_PER_TEXT }, zipf));
+  const phrase = id % PHRASE_EVERY === 0 ? ["radon", "regard"] : [];
+  return [`m${id}`, [...new Set([...distinct, ...phrase])]];
+};
+
 const body = createBodyIndex();
-const t1 = performance.now();
-for (let start = 0; start < count; start += 1000) {
-  const batch = [];
-  for (let id = start; id < Math.min(count, start + 1000); id++) {
-    const words = new Set(Array.from({ length: 200 }, zipf));
-    if (id % 1000 === 0) words.add("radon").add("regard");
-    batch.push([`m${id}`, [...words]]);
-  }
-  body.addAll(batch);
+const indexedAt = performance.now();
+for (let start = 0; start < count; start += BATCH_SIZE) {
+  const ids = Array.from({ length: Math.min(count, start + BATCH_SIZE) - start }, (_, i) => start + i);
+  body.addAll(ids.map(textOf));
 }
-const heap = process.memoryUsage().heapUsed / 2 ** 20;
+const heap = process.memoryUsage().heapUsed / BYTES_PER_MB;
 console.log(
-  `indexed text of ${count} messages (~200 distinct words each) in ${(performance.now() - t1).toFixed(0)} ms, heap ${heap.toFixed(0)} MB`,
+  `indexed text of ${count} messages (~${WORDS_PER_TEXT} distinct words each) in ${fixed(msSince(indexedAt), 0, 0)} ms, heap ${fixed(heap, 0, 0)} MB`,
 );
 
-for (const q of [
+const TEXT_QUERIES = [
   "rad",
   "radon",
   "radon regard",
@@ -105,29 +147,20 @@ for (const q of [
   "from:anna radon",
   "zzzq",
   "invoice",
-]) {
-  const query = parseQuery(q);
-  const runs = 5;
-  const cold = performance.now();
-  body.addAll([["bump", ["bump"]]]); // new version: no cached matches
-  let total = search(records, query, { body }).total;
-  const coldMs = performance.now() - cold;
-  const start = performance.now();
-  for (let i = 0; i < runs; i++) total = search(records, query, { body }).total;
+];
+for (const input of TEXT_QUERIES) {
+  // A new version of the body index: no cached matches for the cold run.
+  body.addAll([["bump", ["bump"]]]);
+  const coldAt = performance.now();
+  search(records, parseQuery(input), { body });
+  const coldMs = msSince(coldAt);
+  const { ms, total } = timeSearch(input, { body });
   console.log(
-    `with text ${JSON.stringify(q).padEnd(18)} cold ${coldMs.toFixed(1).padStart(6)} ms, warm ${((performance.now() - start) / runs).toFixed(1).padStart(6)} ms  ${total} hits`,
+    `with text ${JSON.stringify(input).padEnd(TEXT_QUERY_COLUMN)} cold ${fixed(coldMs, TEXT_TIME_COLUMN)} ms, warm ${fixed(ms, TEXT_TIME_COLUMN)} ms  ${total} hits`,
   );
 }
 for (const typed of ["radon regard", "invoice march"]) {
-  const session = createSearchSession();
-  const index = { version: 1, entries: records };
-  const times = [];
-  for (let i = 1; i <= typed.length; i++) {
-    const start = performance.now();
-    session.search(index, typed.slice(0, i), { body });
-    times.push(performance.now() - start);
-  }
   console.log(
-    `typing with text ${JSON.stringify(typed).padEnd(16)} per keystroke ms: ${times.map((t) => t.toFixed(0)).join(" ")}`,
+    `typing with text ${JSON.stringify(typed).padEnd(TEXT_TYPED_COLUMN)} per keystroke ms: ${keystrokeTimes(typed, { body })}`,
   );
 }

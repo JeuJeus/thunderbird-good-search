@@ -145,7 +145,7 @@ const segmentsFrom = (segments, text, start) => {
   for (let k = 0; k < segments.length; k++) {
     const at = k === 0 ? start : text.indexOf(segments[k], from);
     if (at < 0) return null;
-    for (let c = 0; c < segments[k].length; c++) positions.push(at + c);
+    for (let offset = 0; offset < segments[k].length; offset++) positions.push(at + offset);
     from = at + segments[k].length;
   }
   return positions;

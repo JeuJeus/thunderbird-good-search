@@ -29,13 +29,16 @@ export const resolveOpenMode = (requested, defaultMode = "folder") => {
   return requested === defaultMode ? "folder" : requested;
 };
 
+const isValidExclusion = (exclusion) =>
+  exclusion &&
+  typeof exclusion.accountId === "string" &&
+  (exclusion.path == null || typeof exclusion.path === "string") &&
+  SCOPES.has(exclusion.scope);
+
 /** Settings in their canonical form, whatever was stored (or nothing). */
 export const normalizeSettings = (raw) => ({
   exclusions: (Array.isArray(raw?.exclusions) ? raw.exclusions : [])
-    .filter(
-      (e) =>
-        e && typeof e.accountId === "string" && (e.path == null || typeof e.path === "string") && SCOPES.has(e.scope),
-    )
+    .filter(isValidExclusion)
     .map(({ accountId, path, scope }) => ({ accountId, path: folderPath(path), scope })),
   openMode: OPEN_MODES.includes(raw?.openMode) ? raw.openMode : "folder",
 });
@@ -64,12 +67,14 @@ export const exclusionOf = (settings, accountId, path) => {
 
 /** The exclusion set on exactly this folder (or account, for path ""), not inherited. */
 export const ownExclusionOf = (settings, accountId, path) =>
-  settings.exclusions.find((e) => e.accountId === accountId && e.path === folderPath(path))?.scope ?? null;
+  settings.exclusions.find((exclusion) => isOwnExclusion(exclusion, accountId, folderPath(path)))?.scope ?? null;
+
+const isOwnExclusion = (exclusion, accountId, path) => exclusion.accountId === accountId && exclusion.path === path;
 
 /** New settings with this folder's own exclusion set to `scope`, or removed for null. */
 export const withExclusion = (settings, accountId, path, scope) => {
   const target = folderPath(path);
-  const others = settings.exclusions.filter((e) => !(e.accountId === accountId && e.path === target));
+  const others = settings.exclusions.filter((exclusion) => !isOwnExclusion(exclusion, accountId, target));
   return { ...settings, exclusions: scope ? [...others, { accountId, path: target, scope }] : others };
 };
 

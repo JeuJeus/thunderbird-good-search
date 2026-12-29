@@ -7,25 +7,50 @@ const PLAIN_MOVES = { ArrowDown: 1, ArrowUp: -1, PageDown: PAGE, PageUp: -PAGE }
 
 import { resolveOpenMode } from "../core/settings.js";
 
+const SUGGESTION_MOVES = { ArrowDown: 1, ArrowUp: -1 };
+
+const move = (delta) => ({ type: "move", delta });
+
+const plainMove = ({ key, ctrlKey, altKey, metaKey }) =>
+  Object.hasOwn(PLAIN_MOVES, key) && !ctrlKey && !altKey && !metaKey ? move(PLAIN_MOVES[key]) : null;
+
+const ctrlMove = ({ key, ctrlKey, altKey, metaKey }) => {
+  const chord = key.toLowerCase();
+  return ctrlKey && !altKey && !metaKey && Object.hasOwn(CTRL_MOVES, chord) ? move(CTRL_MOVES[chord]) : null;
+};
+
+/** The open mode a modifier asks for: Ctrl/Cmd a window, Shift a tab; null without one. */
+const requestedMode = ({ ctrlKey, metaKey, shiftKey }) => {
+  if (ctrlKey || metaKey) return "window";
+  return shiftKey ? "tab" : null;
+};
+
+const enterOpen = (event, openMode) =>
+  event.key === "Enter" ? { type: "open", mode: resolveOpenMode(requestedMode(event), openMode) } : null;
+
+const escapeClose = ({ key }) => (key === "Escape" ? { type: "close" } : null);
+
+// Suggestions: Tab takes the highlighted one, Alt+arrows move the highlight.
+const tabComplete = ({ key, shiftKey, ctrlKey, altKey, metaKey }) =>
+  key === "Tab" && !shiftKey && !ctrlKey && !altKey && !metaKey ? { type: "complete" } : null;
+
+const altSuggestion = ({ key, ctrlKey, altKey, metaKey }) =>
+  altKey && !ctrlKey && !metaKey && Object.hasOwn(SUGGESTION_MOVES, key)
+    ? { type: "suggestion", delta: SUGGESTION_MOVES[key] }
+    : null;
+
+/** Tried in order: the first that gives an action wins. */
+const KEY_RULES = [plainMove, ctrlMove, enterOpen, escapeClose, tabComplete, altSuggestion];
+
 /**
  * Map a keydown event to a popup action, or null to let the input handle it.
  * Enter opens in `openMode` (the user's default); Shift+Enter in a tab,
  * Ctrl+Enter in a window, or in the folder when that is the default.
  */
-export const actionForKey = ({ key, ctrlKey, shiftKey, altKey, metaKey }, openMode = "folder") => {
-  if (key in PLAIN_MOVES && !ctrlKey && !altKey && !metaKey) return { type: "move", delta: PLAIN_MOVES[key] };
-  if (ctrlKey && !altKey && !metaKey && key.toLowerCase() in CTRL_MOVES) {
-    return { type: "move", delta: CTRL_MOVES[key.toLowerCase()] };
-  }
-  if (key === "Enter") {
-    const requested = ctrlKey || metaKey ? "window" : shiftKey ? "tab" : null;
-    return { type: "open", mode: resolveOpenMode(requested, openMode) };
-  }
-  if (key === "Escape") return { type: "close" };
-  // Suggestions: Tab takes the highlighted one, Alt+arrows move the highlight.
-  if (key === "Tab" && !shiftKey && !ctrlKey && !altKey && !metaKey) return { type: "complete" };
-  if (altKey && !ctrlKey && !metaKey && (key === "ArrowDown" || key === "ArrowUp")) {
-    return { type: "suggestion", delta: key === "ArrowDown" ? 1 : -1 };
+export const actionForKey = (event, openMode = "folder") => {
+  for (const rule of KEY_RULES) {
+    const action = rule(event, openMode);
+    if (action) return action;
   }
   return null;
 };

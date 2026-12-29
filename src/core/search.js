@@ -71,8 +71,8 @@ const headerScorerOf = (term) => {
   return (text) => {
     let best = NO_MATCH;
     for (let i = 0; i < fields.length; i++) {
-      const s = score(text[fields[i]]) * weights[i];
-      if (s > best) best = s;
+      const weighted = score(text[fields[i]]) * weights[i];
+      if (weighted > best) best = weighted;
     }
     return best;
   };
@@ -83,9 +83,9 @@ const termHighlight = (term, text) => {
   const match = matcherOf(term);
   let best = null;
   for (const field of fieldsOf(term)) {
-    const m = match(text[field]);
-    if (m && (!best || m.score * FIELD_WEIGHTS[field] > best.score)) {
-      best = { field, score: m.score * FIELD_WEIGHTS[field], positions: m.positions };
+    const found = match(text[field]);
+    if (found && (!best || found.score * FIELD_WEIGHTS[field] > best.score)) {
+      best = { field, score: found.score * FIELD_WEIGHTS[field], positions: found.positions };
     }
   }
   return best;
@@ -133,6 +133,12 @@ const compileNegative = (term, body) => {
   return set ? (_text, doc) => inText(set, doc) : null;
 };
 
+/** Whether a record's document number in the body index is needed to score it. */
+const needsDocument = (terms, positive, wantsAttachments) =>
+  wantsAttachments !== undefined ||
+  positive.some(({ bodySet }) => bodySet) ||
+  terms.some((term) => term.negate && isBodyTerm(term));
+
 /**
  * Turn a parsed query into a function scoring a prepared record, or returning NO_MATCH.
  * With a body index, a free word matches if it is in the headers or in the text;
@@ -150,39 +156,58 @@ const compileQuery = ({ terms, flags, dates = [], has = {} }, body) => {
     .filter((term) => term.negate)
     .map((term) => compileNegative(term, body))
     .filter(Boolean);
-  // Whether a record's document number in the body index is needed.
-  const usesText =
-    body !== null &&
-    (wantsAttachments !== undefined ||
-      positive.some(({ bodySet }) => bodySet) ||
-      terms.some((term) => term.negate && isBodyTerm(term)));
+  const usesText = body !== null && needsDocument(terms, positive, wantsAttachments);
 
-  return (entry) => {
-    const { record, text } = entry;
-    for (let i = 0; i < flagEntries.length; i++) {
-      if (record[flagEntries[i][0]] !== flagEntries[i][1]) return NO_MATCH;
-    }
-    if (dates.length && !inDateRange(dates, record.date)) return NO_MATCH;
-    // Terms that can only match in the headers must pass the prefilter there.
-    for (let i = 0; i < positive.length; i++) {
-      if (!positive[i].bodySet && !positive[i].prefilter(text.all)) return NO_MATCH;
-    }
-    const doc = usesText ? body.docOf(record.headerMessageId) : -1;
-    if (wantsAttachments !== undefined && (doc < 0 || body.hasAttachments(doc) !== wantsAttachments)) return NO_MATCH;
-    for (let i = 0; i < negative.length; i++) if (negative[i](text, doc)) return NO_MATCH;
-    let total = 0;
-    for (let i = 0; i < positive.length; i++) {
-      const { headers, prefilter, bodySet, bodyScore } = positive[i];
-      // Without a body set the prefilter has passed above already.
-      let s = headers && (!bodySet || prefilter(text.all)) ? headers(text) : NO_MATCH;
-      if (s === NO_MATCH) {
-        if (!bodySet || !inText(bodySet, doc)) return NO_MATCH;
-        s = bodyScore;
-      }
-      total += s;
-    }
-    return total;
+  const docOf = usesText ? (record) => body.docOf(record.headerMessageId) : () => -1;
+  const attachmentsMatch =
+    wantsAttachments === undefined ? () => true : (doc) => doc >= 0 && body.hasAttachments(doc) === wantsAttachments;
+
+  return ({ record, text }) => {
+    if (!flagsMatch(flagEntries, record) || (dates.length && !inDateRange(dates, record.date))) return NO_MATCH;
+    if (!passesHeaderPrefilters(positive, text.all)) return NO_MATCH;
+    const doc = docOf(record);
+    if (!attachmentsMatch(doc) || isExcluded(negative, text, doc)) return NO_MATCH;
+    return totalScore(positive, text, doc);
   };
+};
+
+// The helpers below run per record and search: plain loops, no allocations.
+
+/** Whether a record has every flag value in `flagEntries` ([flag, value] pairs). */
+const flagsMatch = (flagEntries, record) => {
+  for (let i = 0; i < flagEntries.length; i++) if (record[flagEntries[i][0]] !== flagEntries[i][1]) return false;
+  return true;
+};
+
+/** Terms that can only match in the headers must pass the prefilter there. */
+const passesHeaderPrefilters = (positive, all) => {
+  for (let i = 0; i < positive.length; i++) if (!positive[i].bodySet && !positive[i].prefilter(all)) return false;
+  return true;
+};
+
+/** Whether one of the compiled negative terms excludes the record. */
+const isExcluded = (negative, text, doc) => {
+  for (let i = 0; i < negative.length; i++) if (negative[i](text, doc)) return true;
+  return false;
+};
+
+/** A positive term's score in the headers, else in the text (document `doc`), else NO_MATCH. */
+const positiveScore = ({ headers, prefilter, bodySet, bodyScore }, text, doc) => {
+  // Without a body set the prefilter has passed already (passesHeaderPrefilters).
+  const inHeaders = headers && (!bodySet || prefilter(text.all)) ? headers(text) : NO_MATCH;
+  if (inHeaders !== NO_MATCH) return inHeaders;
+  return bodySet && inText(bodySet, doc) ? bodyScore : NO_MATCH;
+};
+
+/** The sum of all positive terms' scores, or NO_MATCH if one of them does not match. */
+const totalScore = (positive, text, doc) => {
+  let total = 0;
+  for (let i = 0; i < positive.length; i++) {
+    const score = positiveScore(positive[i], text, doc);
+    if (score === NO_MATCH) return NO_MATCH;
+    total += score;
+  }
+  return total;
 };
 
 /** Highlights in the header fields, and the terms that only matched the text. */
