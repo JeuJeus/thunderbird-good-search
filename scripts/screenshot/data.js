@@ -57,7 +57,7 @@ const MAIL = [
     folder: "INBOX",
     date: "2015-10-21T16:17",
     subject: "Your hoverboard order has shipped",
-    author: "Mattel Future Toys <orders@example.invalid>",
+    author: "Hover Toys Unlimited <orders@example.invalid>",
     recipients: "Marty McFly <marty@example.invalid>",
     text: "Track your hoverboard. Note: does not work on water. Delivery before the clock strikes five.",
     read: false,
