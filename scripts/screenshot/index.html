@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Good Search</title>
+    <link rel="stylesheet" href="../../src/popup/popup.css" />
+  </head>
+  <body>
+    <header>
+      <input
+        id="query"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Search mail — try  from:anna invoice,  is:unread  or  body:iban"
+        aria-label="Search mail"
+        aria-controls="results"
+        aria-activedescendant=""
+      />
+    </header>
+    <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
+    <ul id="results" role="listbox" aria-label="Messages"></ul>
+    <footer>
+      <span id="status" role="status"></span>
+      <span class="hints">
+        <kbd>Tab</kbd> complete <kbd>↵</kbd> <span id="hint-enter">show</span> <kbd>⇧↵</kbd>
+        <span id="hint-shift">tab</span> <kbd>Ctrl ↵</kbd> <span id="hint-ctrl">window</span>
+        <a href="#" id="settings">Settings</a>
+      </span>
+    </footer>
+    <script type="module" src="mock.js"></script>
+  </body>
+</html>

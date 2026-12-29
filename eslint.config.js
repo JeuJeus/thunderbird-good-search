@@ -20,4 +20,6 @@ export default [
     languageOptions: { globals: { ...globals.browser, ...globals.webextensions, messenger: "readonly" } },
   },
   { files: ["test/**/*.js", "scripts/**/*.js", "*.config.js"], languageOptions: { globals: globals.node } },
+  // The screenshot page runs the popup in a browser.
+  { files: ["scripts/screenshot/**/*.js"], languageOptions: { globals: globals.browser } },
 ];

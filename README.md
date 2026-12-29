@@ -2,6 +2,8 @@
 
 Thunderbird's search is slow, needs exact words and opens results in a separate tab. Good Search gives you a quick-open box instead: press a shortcut, type a few letters, and pick a message from ranked results across all accounts and folders as you type.
 
+![Good Search: results for "clock" across three accounts, with tags, flags and text snippets](docs/screenshot.png)
+
 Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anywhere.
 
 ## Usage
@@ -75,6 +77,7 @@ npm install
 npm run check          # lint, format check, tests (as CI)
 npm run format         # apply Prettier
 ./scripts/build.sh     # -> dist/good-search-<version>.xpi
+npm run screenshot     # -> docs/screenshot.png, from dummy mail (needs Chromium)
 ```
 
 Needs Node 22+. To debug, open **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `src/manifest.json`; **Inspect** opens the background console, **Reload** applies changes.
