@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Render the popup with the dummy mail in data.ts into docs/screenshot.png.
+# Render the popup with the dummy mail in data.ts into docs/screenshot-light.png and docs/screenshot-dark.png.
+# 800x410 CSS pixels at 1.5x scale gives 1200x615 images.
 # Needs python3 and Chromium or Chrome (set CHROME to its path if not on PATH).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,7 +15,11 @@ python3 -m http.server "$port" --bind 127.0.0.1 --directory "$out" >/dev/null 2>
 server=$!
 trap 'kill $server' EXIT
 sleep 1
-"$chrome" --headless=new --no-sandbox --disable-gpu --lang=en-US --hide-scrollbars \
-  --window-size=800,488 --force-device-scale-factor=2 --virtual-time-budget=3000 \
-  --screenshot="$root/docs/screenshot.png" "http://127.0.0.1:$port/scripts/screenshot/index.html" 2>/dev/null
-echo "$root/docs/screenshot.png"
+for theme in light dark; do
+  flags=()
+  [[ $theme == dark ]] && flags=(--force-dark-mode)
+  "$chrome" --headless=new --no-sandbox --disable-gpu --lang=en-US --hide-scrollbars "${flags[@]}" \
+    --window-size=800,410 --force-device-scale-factor=1.5 --virtual-time-budget=3000 \
+    --screenshot="$root/docs/screenshot-$theme.png" "http://127.0.0.1:$port/scripts/screenshot/index.html" 2>/dev/null
+  echo "$root/docs/screenshot-$theme.png"
+done

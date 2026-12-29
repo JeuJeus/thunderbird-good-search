@@ -162,6 +162,17 @@ const MAIL: readonly DemoMail[] = [
   {
     accountId: "uac",
     folder: "INBOX",
+    date: "1993-12-12T08:00",
+    subject: "Rip and tear: please clock in first",
+    author: "UAC Payroll <payroll@example.invalid>",
+    recipients: "All marines <marines@example.invalid>",
+    text: "Marines who rip and tear without clocking in will not be paid overtime. Demons count only with a signed form 666.",
+    read: false,
+    tags: ["$label4"],
+  },
+  {
+    accountId: "uac",
+    folder: "INBOX",
     date: "1994-01-02T12:00",
     subject: "Cheat sheet for the new hires",
     author: "IT Support <it@example.invalid>",
@@ -188,16 +199,6 @@ const MAIL: readonly DemoMail[] = [
     author: "Atomic Clock Desk <ops@example.invalid>",
     recipients: "Millennium Task Force <y2k@example.invalid>",
     text: "Lights are on, the elevators still work, the VCR is blinking 12:00 as always. Only the clock in the lobby shows January 1st, 1900.",
-  },
-  {
-    accountId: "y2k",
-    folder: "INBOX",
-    date: "1999-06-14T10:30",
-    subject: "Y2K readiness checklist (please sign by Friday)",
-    author: "Millennium Task Force <y2k@example.invalid>",
-    recipients: "All staff <staff@example.invalid>",
-    text: "Check the BIOS clock, check the date fields, stock up on canned food and floppy disks.",
-    tags: ["$label4"],
   },
 ];
 

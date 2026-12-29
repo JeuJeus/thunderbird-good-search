@@ -2,7 +2,10 @@
 
 Most apps you use every day find things as you type. Thunderbird searches by exact keywords, in a separate tab, and only after you're done typing. Good Search builds a local full-text index of every account and folder, so each keystroke returns ranked, typo-tolerant matches in about 5–40 ms, even on 100k messages.
 
-![Good Search: results for "clock" across three accounts, with tags, flags and text snippets](docs/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png" />
+  <img alt="Good Search: results for &quot;clock&quot; across three accounts, with tags, flags and text snippets" src="docs/screenshot-light.png" />
+</picture>
 
 Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anywhere.
 
@@ -79,7 +82,7 @@ npm run check          # type check, lint, format check, tests (as CI)
 npm run format         # apply Prettier
 npm run build          # -> build/ (compiled add-on) and dist/good-search-<version>.xpi
 npm run dev            # keep build/ up to date while editing
-npm run screenshot     # -> docs/screenshot.png, from dummy mail (needs Chromium)
+npm run screenshot     # -> docs/screenshot-{light,dark}.png, from dummy mail (needs Chromium)
 ```
 
 - Written in strict TypeScript; Node 22.18+ runs the tests directly, `tsc` compiles `src/` into `build/` (readable JavaScript, nothing bundled or minified).
