@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buttonFor, createButton, drawIcon } from "../../src/background/button.js";
+import { buttonFor, createButton, drawIcon, iconLabel } from "../../src/background/button.js";
 
 const ready = { state: "ready", messages: 1234, foldersDone: 4, foldersTotal: 4 };
 
@@ -38,17 +38,24 @@ const fakeCanvas = (drawn) => (size) => ({
     beginPath() {},
     arc: (...args) => drawn.push(["arc", size, ...args]),
     stroke() {},
-    moveTo() {},
-    lineTo() {},
+    fill() {},
+    fillText: (...args) => drawn.push(["text", ...args]),
     getImageData: () => `image ${size}`,
   }),
 });
 
-test("drawIcon draws the progress arc from the top, clockwise", () => {
+test("drawIcon draws the progress arc from the top, clockwise, and the percentage inside", () => {
   const drawn = [];
-  drawIcon(fakeCanvas(drawn)(32).getContext(), 32, { color: "#000", fraction: 0.5 });
-  const [, progress] = drawn;
-  assert.deepEqual(progress.slice(5), [-Math.PI / 2, Math.PI / 2]);
+  drawIcon(fakeCanvas(drawn)(32).getContext(), 32, { color: "#000", fraction: 0.42 });
+  const [, progress, , label] = drawn;
+  assert.deepEqual(progress.slice(5), [-Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * 0.42]);
+  assert.equal(label[1], "42");
+});
+
+test("iconLabel: whole percent, never 100 before done; an ellipsis while loading", () => {
+  assert.equal(iconLabel({ fraction: 0.057 }), "5");
+  assert.equal(iconLabel({ fraction: 0.99 }), "99");
+  assert.equal(iconLabel({ fraction: null }), "…");
 });
 
 test("createButton redraws the icon only when the ring changes by a percent, and back to plain when done", async () => {

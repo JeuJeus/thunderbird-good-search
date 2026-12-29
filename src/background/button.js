@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Indexing progress on the toolbar button, without changing its size: its label
-// stays put (manifest default_label), the ring of the magnifier in its icon
-// fills up as indexing goes on (blue while crawling folders, grey while reading
+// stays put (manifest default_label), its icon turns into a progress ring with
+// the percentage in the middle (blue while crawling folders, grey while reading
 // message text), and its tooltip tells the details. Once everything is indexed
-// the icon is the plain one again.
+// the icon is the plain magnifier again.
 
 const NAME = "Good Search";
 const HEADER_COLOR = "#0a84ff";
@@ -61,34 +61,54 @@ export const buttonFor = (status) => {
 const ringKey = (ring) =>
   ring ? `${ring.color}:${ring.fraction === null ? "-" : Math.floor(100 * ring.fraction)}` : "";
 
+/** Icons smaller than this show no number: it could not be read. */
+const MIN_LABEL_SIZE = 24;
+
+/** The number shown in the icon: whole percent done, or "…" while loading. */
+export const iconLabel = ({ fraction }) => (fraction === null ? "…" : String(Math.floor(100 * fraction)));
+
 /**
- * Draw the magnifier at `size` px, its ring as a progress arc: a faint track,
- * and the share done in the ring's color from the top, clockwise.
- * Same geometry as icons/icon.svg (a 32×32 view box).
+ * Draw the indexing icon at `size` px (a 32×32 grid, scaled): a ring around
+ * the edge, filled in the ring's color from the top, clockwise, by the share
+ * done, around a disk in that color showing the percentage in white, readable
+ * on light and dark toolbars alike. Below MIN_LABEL_SIZE px digits cannot be
+ * read: the ring is drawn thicker there, around a plain disk.
  */
-export const drawIcon = (ctx, size, { color, fraction }) => {
+export const drawIcon = (ctx, size, ring) => {
   const scale = size / 32;
+  const labeled = size >= MIN_LABEL_SIZE;
+  const center = 16 * scale;
   const top = -Math.PI / 2;
   ctx.clearRect(0, 0, size, size);
-  ctx.lineCap = "round";
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 3 * scale;
-  ctx.globalAlpha = 0.3;
+  ctx.strokeStyle = ring.color;
+  ctx.fillStyle = ring.color;
+  ctx.lineWidth = (labeled ? 3.5 : 5) * scale;
+  ctx.lineCap = "butt";
+  const radius = (labeled ? 14 : 13) * scale;
+
+  ctx.globalAlpha = 0.35;
   ctx.beginPath();
-  ctx.arc(13 * scale, 13 * scale, 8 * scale, 0, 2 * Math.PI);
+  ctx.arc(center, center, radius, 0, 2 * Math.PI);
   ctx.stroke();
   ctx.globalAlpha = 1;
-  if (fraction) {
+  if (ring.fraction) {
     ctx.beginPath();
-    ctx.arc(13 * scale, 13 * scale, 8 * scale, top, top + 2 * Math.PI * fraction);
+    ctx.arc(center, center, radius, top, top + 2 * Math.PI * ring.fraction);
     ctx.stroke();
   }
-  ctx.strokeStyle = HEADER_COLOR;
-  ctx.lineWidth = 3.5 * scale;
+
   ctx.beginPath();
-  ctx.moveTo(19 * scale, 19 * scale);
-  ctx.lineTo(28 * scale, 28 * scale);
-  ctx.stroke();
+  ctx.arc(center, center, (labeled ? 10.5 : 7) * scale, 0, 2 * Math.PI);
+  ctx.fill();
+  if (!labeled) return;
+
+  const label = iconLabel(ring);
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  // Two digits fill the disk; one digit gets the same size, not a bigger one.
+  ctx.font = `bold ${Math.round((label.length > 1 ? 12 : 13) * scale)}px sans-serif`;
+  ctx.fillText(label, center, center + 0.5 * scale);
 };
 
 const offscreenCanvas = (size) => new OffscreenCanvas(size, size);
