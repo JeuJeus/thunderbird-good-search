@@ -77,12 +77,13 @@ npm install
 npm run check          # type check, lint, format check, tests (as CI)
 npm run format         # apply Prettier
 npm run build          # -> build/ (compiled add-on) and dist/good-search-<version>.xpi
+npm run dev            # keep build/ up to date while editing
 npm run screenshot     # -> docs/screenshot.png, from dummy mail (needs Chromium)
 ```
 
 - Written in strict TypeScript; Node 22.18+ runs the tests directly, `tsc` compiles `src/` into `build/` (readable JavaScript, nothing bundled or minified).
 - Lint limits: complexity, magic numbers, short names, and a functional style (no `let`, no mutation); the few modules that change data in place for speed are listed in `eslint.config.ts`.
-- To debug, run `npm run build`, then **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `build/manifest.json`; **Inspect** opens the background console. After a change, build again and **Reload**.
+- To debug, run `npm run dev`, then **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `build/manifest.json` (not `src/`: it holds no JavaScript); **Inspect** opens the background console, **Reload** applies a change.
 
 Code: `src/core/` pure logic (matching, query language, ranking), `src/background/` index and Thunderbird APIs, `src/popup/` and `src/options/` the UI, `src/thunderbird.ts` the typed Thunderbird API.
 

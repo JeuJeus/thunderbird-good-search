@@ -12,6 +12,7 @@
     "format:check": "prettier --check .",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "build": "./scripts/build.sh",
+    "dev": "node scripts/dev.ts",
     "screenshot": "./scripts/screenshot/take.sh"
   },
   "devDependencies": {
