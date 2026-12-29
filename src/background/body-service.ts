@@ -261,10 +261,14 @@ export const createBodyService = ({
     if (gone.length) await dropTexts(gone);
   };
 
-  /** Read one batch of texts and store the ones still needed. */
+  /**
+   * Read one batch of texts and store the ones still needed. Records no longer
+   * wanted (Text turned off, message gone) are skipped, before and after reading.
+   */
   const readBatch = async (batch: readonly MessageRecord[]): Promise<void> => {
-    const bodies = (await mapLimit(batch, concurrency, read)).filter((body) => body !== null);
-    const fresh = bodies.filter((body) => needsRead(body.key));
+    const stillWanted = batch.filter((record) => wanted.has(record.id));
+    const bodies = (await mapLimit(stillWanted, concurrency, read)).filter((body) => body !== null);
+    const fresh = bodies.filter((body) => idsByKey.has(body.key) && needsRead(body.key));
     if (fresh.length === 0) return;
     forgetTexts(fresh.map((body) => body.key));
     await store.putBodies(fresh);

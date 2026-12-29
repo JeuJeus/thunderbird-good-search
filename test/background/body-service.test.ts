@@ -25,16 +25,20 @@ const setup = async ({
   mail,
   store = fakeStore(),
   headerIndex = createMessageIndex(),
+  onCreated,
   ...options
 }: {
   readonly mail: readonly FakeMessage[];
   readonly store?: FakeStore;
   readonly headerIndex?: MessageIndex;
-} & Partial<Omit<BodyServiceOptions, "api" | "store" | "headers">>): Promise<Env> => {
+} & Partial<Omit<BodyServiceOptions, "api" | "store" | "headers">> & {
+    readonly onCreated?: (bodies: BodyService) => void;
+  }): Promise<Env> => {
   const api = fakeApi({ folders: [inbox], messages: { INBOX: mail } });
   const headers = createIndexService({ api, store, session: fakeSession(), index: headerIndex, log: quiet });
   headers.register();
   const bodies = createBodyService({ api, store, headers, pauseMs: 0, log: quiet, info: quiet, ...options });
+  onCreated?.(bodies);
   await headers.start();
   await headers.idle();
   await bodies.start();
@@ -201,6 +205,30 @@ test("texts of excluded folders are not read, and dropped when a folder gets exc
   await bodies.idle();
   assert.deepEqual(find(env, "radon"), [2]);
   assert.deepEqual([...store.bodies.keys()], ["2@example.com"]);
+});
+
+test("turning Text off stops the reading already under way", async () => {
+  const textOff = cell(false);
+  const holder = cell<BodyService | null>(null);
+  const read = recorder<number>();
+  const env = await setup({
+    mail: [1, 2, 3, 4].map((id) => header(id, inbox, { body: "radon" })),
+    batchSize: 1,
+    concurrency: 1,
+    readsText: () => !textOff.get(),
+    extract: (id) => {
+      read.add(id);
+      textOff.set(true);
+      void holder.get()?.refilter();
+      return Promise.resolve({ text: "radon", attachments: [] });
+    },
+    onCreated: (bodies) => {
+      holder.set(bodies);
+    },
+  });
+  await env.bodies.idle();
+  assert.deepEqual(read.all(), [4]);
+  assert.deepEqual([...env.store.bodies.keys()], []);
 });
 
 test("messages with only their headers downloaded are not read", async () => {
