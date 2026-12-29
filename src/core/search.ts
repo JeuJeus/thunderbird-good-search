@@ -13,6 +13,7 @@ import {
   wildcardScore,
   wildcardMatch,
   isSubsequence,
+  maxScore,
   NO_MATCH,
   type Match,
 } from "./fuzzy.ts";
@@ -172,6 +173,10 @@ const inText = (set: DocumentSet, doc: number): boolean => doc >= 0 && set[doc] 
  */
 interface PositiveTerm {
   readonly headers: ((text: PreparedText) => number) | null;
+  /** Whether it matches in some header field, as `headers` would score it; null for body: terms. */
+  readonly inHeaders: ((text: PreparedText) => boolean) | null;
+  /** No record scores higher on this term. */
+  readonly bound: number;
   readonly prefilter: (all: string) => boolean;
   readonly bodySet: DocumentSet | null;
   readonly bodyScore: number;
@@ -180,12 +185,39 @@ interface PositiveTerm {
 /** A negative term, compiled: whether it excludes a record (its text, and its document number or -1). */
 type NegativeTerm = (text: PreparedText, doc: number) => boolean;
 
-const compilePositive = (term: Term, body: BodyIndex | null): PositiveTerm => ({
-  headers: isBodyTerm(term) ? null : headerScorerOf(term),
-  prefilter: prefilterOf(term),
-  bodySet: bodySetOf(body, term),
-  bodyScore: literalLength(term) * BODY_SCORE_PER_CHAR,
-});
+/** Whether a term matches a field's text at all: where its scorer gives something other than NO_MATCH. */
+const testerOf = (term: Term): ((text: string) => boolean) => {
+  if (term.wildcard) return (text) => wildcardMatch(term.segments, text) !== null;
+  return term.exact ? (text) => text.includes(term.value) : (text) => isSubsequence(term.value, text);
+};
+
+const headerTesterOf = (term: Term): ((text: PreparedText) => boolean) => {
+  const fields = fieldsOf(term);
+  const test = testerOf(term);
+  return (text) => {
+    for (const field of fields) if (test(text[field])) return true;
+    return false;
+  };
+};
+
+/** The highest weighted score a term can get in the header fields. */
+const headerBoundOf = (term: Term): number =>
+  maxScore(term.wildcard ? term.segments.join("") : term.value) *
+  Math.max(...fieldsOf(term).map((field) => FIELD_WEIGHTS[field]));
+
+const compilePositive = (term: Term, body: BodyIndex | null): PositiveTerm => {
+  const bodyTerm = isBodyTerm(term);
+  const bodySet = bodySetOf(body, term);
+  const bodyScore = literalLength(term) * BODY_SCORE_PER_CHAR;
+  return {
+    headers: bodyTerm ? null : headerScorerOf(term),
+    inHeaders: bodyTerm ? null : headerTesterOf(term),
+    bound: Math.max(bodyTerm ? NO_MATCH : headerBoundOf(term), bodySet ? bodyScore : NO_MATCH),
+    prefilter: prefilterOf(term),
+    bodySet,
+    bodyScore,
+  };
+};
 
 /** A negative term, compiled; null if it can exclude nothing. */
 const compileNegative = (term: Term, body: BodyIndex | null): NegativeTerm | null => {
@@ -204,24 +236,41 @@ const needsDocument = (
   positive.some(({ bodySet }) => bodySet) ||
   terms.some((term) => term.negate && isBodyTerm(term));
 
-const noMatch = (): number => NO_MATCH;
+/**
+ * A query, compiled. `admit` runs the tests that need no scoring and gives the
+ * record's document number, or REJECTED. Then `score` scores an admitted
+ * record, or NO_MATCH; for one that cannot rank, `matches` only says whether
+ * it matches. No record scores more than `bound`.
+ */
+interface CompiledQuery {
+  readonly bound: number;
+  readonly admit: (entry: PreparedEntry) => number;
+  readonly score: (text: PreparedText, doc: number) => number;
+  readonly matches: (text: PreparedText, doc: number) => boolean;
+}
+
+const REJECTED = -2;
+
+const MATCHES_NOTHING: CompiledQuery = {
+  bound: NO_MATCH,
+  admit: () => REJECTED,
+  score: () => NO_MATCH,
+  matches: () => false,
+};
 
 /**
- * Turn a parsed query into a function scoring a prepared record, or returning NO_MATCH.
+ * Compile a parsed query once per search, to run per record.
  * With a body index, a free word matches if it is in the headers or in the text;
  * a body: term only in the text.
  */
-const compileQuery = (
-  { terms, flags, dates, has }: Query,
-  body: BodyIndex | null,
-): ((entry: PreparedEntry) => number) => {
+const compileQuery = ({ terms, flags, dates, has }: Query, body: BodyIndex | null): CompiledQuery => {
   const flagEntries = Object.entries(flags) as readonly (readonly [keyof MessageRecord, boolean])[];
   // has:attachment is known from reading the text, so not without a body index.
   const wantsAttachments = has.attachment;
-  if (wantsAttachments !== undefined && !body) return noMatch;
+  if (wantsAttachments !== undefined && !body) return MATCHES_NOTHING;
   const positive = terms.filter((term) => !term.negate).map((term) => compilePositive(term, body));
   // A body: term that no text matches (or with no body index) matches nothing.
-  if (positive.some(({ headers, bodySet }) => !headers && !bodySet)) return noMatch;
+  if (positive.some(({ headers, bodySet }) => !headers && !bodySet)) return MATCHES_NOTHING;
   const negative = terms
     .filter((term) => term.negate)
     .map((term) => compileNegative(term, body))
@@ -235,12 +284,16 @@ const compileQuery = (
       ? () => true
       : (doc: number) => doc >= 0 && body.hasAttachments(doc) === wantsAttachments;
 
-  return ({ record, text }) => {
-    if (!flagsMatch(flagEntries, record) || (dates.length && !inDateRange(dates, record.date))) return NO_MATCH;
-    if (!passesHeaderPrefilters(positive, text.all)) return NO_MATCH;
-    const doc = docOf(record);
-    if (!attachmentsMatch(doc) || isExcluded(negative, text, doc)) return NO_MATCH;
-    return totalScore(positive, text, doc);
+  return {
+    bound: positive.reduce((sum, term) => sum + term.bound, 0),
+    admit: ({ record, text }) => {
+      if (!flagsMatch(flagEntries, record) || (dates.length && !inDateRange(dates, record.date))) return REJECTED;
+      if (!passesHeaderPrefilters(positive, text.all)) return REJECTED;
+      const doc = docOf(record);
+      return !attachmentsMatch(doc) || isExcluded(negative, text, doc) ? REJECTED : doc;
+    },
+    score: (text, doc) => totalScore(positive, text, doc),
+    matches: (text, doc) => allMatch(positive, text, doc),
   };
 };
 
@@ -290,6 +343,14 @@ const totalScore = (positive: readonly PositiveTerm[], text: PreparedText, doc: 
   return total;
 };
 
+/** Whether every positive term matches, where totalScore would score it: the same, without scoring. */
+const allMatch = (positive: readonly PositiveTerm[], text: PreparedText, doc: number): boolean => {
+  for (const { inHeaders, bodySet } of positive) {
+    if (!inHeaders?.(text) && !(bodySet && inText(bodySet, doc))) return false;
+  }
+  return true;
+};
+
 /** Highlights in the header fields, and the terms that only matched the text. */
 const highlightsOf = (
   text: PreparedText,
@@ -315,21 +376,37 @@ interface Ranked {
 const byScoreThenDate = (a: Ranked, b: Ranked): number =>
   b.score - a.score || b.entry.record.date - a.entry.record.date;
 
+const weightOf = (record: MessageRecord): number => (record.discarded ? DISCARDED_WEIGHT : 1);
+
+/**
+ * Whether a record whose score is at most `best` cannot enter the results:
+ * `limit` are kept (there is a `bar`) and it would rank below the last of them.
+ * Such a record is only counted, not scored. Equal scores may still enter, by date.
+ */
+const cannotRank = (bar: Ranked | undefined, best: number): boolean => bar !== undefined && best < bar.score;
+
 /** Search prepared records. `body` is an optional body index (core/body-index.ts) to look words up in the message text too. */
 export const search = (
   prepared: readonly PreparedEntry[],
   query: Query,
   { now = Date.now(), limit = 50, body = null }: SearchOptions = {},
 ): SearchOutcome => {
-  const scoreOf = compileQuery(query, body);
+  const compiled = compileQuery(query, body);
   const top = createTopK(limit, byScoreThenDate);
   const matched: PreparedEntry[] = [];
   for (const entry of prepared) {
-    const score = scoreOf(entry);
+    const doc = compiled.admit(entry);
+    if (doc === REJECTED) continue;
+    const bonus = recencyBonus(entry.record.date, now);
+    const weight = weightOf(entry.record);
+    if (cannotRank(top.bar(), (compiled.bound + bonus) * weight)) {
+      if (compiled.matches(entry.text, doc)) matched.push(entry);
+      continue;
+    }
+    const score = compiled.score(entry.text, doc);
     if (score === NO_MATCH) continue;
     matched.push(entry);
-    const total = score + recencyBonus(entry.record.date, now);
-    top.offer({ entry, score: entry.record.discarded ? total * DISCARDED_WEIGHT : total });
+    top.offer({ entry, score: (score + bonus) * weight });
   }
   return {
     total: matched.length,

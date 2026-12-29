@@ -4,6 +4,8 @@ export interface TopK<T> {
   readonly offer: (item: T) => void;
   /** The kept items, best first. */
   readonly items: () => readonly T[];
+  /** The item an offer must beat once `limit` are kept; undefined until then. */
+  readonly bar: () => T | undefined;
 }
 
 /**
@@ -35,5 +37,5 @@ export const createTopK = <T>(limit: number, compare: (a: T, b: T) => number): T
     if (kept.length > limit) kept.pop();
   };
 
-  return { offer, items: () => [...kept] };
+  return { offer, items: () => [...kept], bar: () => (kept.length === limit ? kept.at(-1) : undefined) };
 };

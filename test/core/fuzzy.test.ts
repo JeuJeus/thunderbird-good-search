@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fuzzyMatch } from "../../src/core/fuzzy.ts";
 import { must } from "../fakes/records.ts";
+import { cell } from "../../src/core/cell.ts";
 
 const score = (p: string, t: string): number => fuzzyMatch(p, t)?.score ?? -Infinity;
 
@@ -58,7 +59,7 @@ test("exactMatch scores like the equivalent fuzzy match", () => {
   assert.equal(must(exactMatch("port", "support portal")).score, must(fuzzyMatch("port", "support portal")).score);
 });
 
-import { fuzzyScore, exactScore, NO_MATCH } from "../../src/core/fuzzy.ts";
+import { fuzzyScore, exactScore, wildcardScore, maxScore, NO_MATCH } from "../../src/core/fuzzy.ts";
 
 test("the score-only variants agree with the full matchers", () => {
   const cases: readonly (readonly [string, string])[] = [
@@ -86,4 +87,25 @@ test("wildcardMatch finds the segments in order, preferring a word start for the
   assert.deepEqual(must(wildcardMatch(["ar", "x"], "art bar x")).positions, [0, 1, 8]);
   assert.equal(wildcardMatch(["2025", "inv"], "invoice 2025"), null);
   assert.equal(wildcardScore(["zz"], "invoice"), NO_MATCH);
+});
+
+test("maxScore bounds every fuzzy, exact and wildcard score of the pattern", () => {
+  const alphabet = "ab -.c";
+  const seed = cell(11);
+  const rand = (below: number): number => {
+    seed.update((value) => (value * 16807) % 2147483647);
+    return seed.get() % below;
+  };
+  const word = (length: number): string =>
+    Array.from({ length }, () => alphabet.charAt(rand(alphabet.length))).join("");
+  for (let i = 0; i < 5000; i++) {
+    const pattern = word(1 + rand(5));
+    const text = word(rand(30));
+    const bound = maxScore(pattern);
+    assert.ok(fuzzyScore(pattern, text) <= bound, `fuzzy ${pattern} in ${text}`);
+    assert.ok(exactScore(pattern, text) <= bound, `exact ${pattern} in ${text}`);
+    const segments = [pattern.slice(0, 2), pattern.slice(2)].filter(Boolean);
+    assert.ok(wildcardScore(segments, text) <= maxScore(segments.join("")), `wildcard ${pattern} in ${text}`);
+  }
+  assert.equal(fuzzyScore("ab", "ab"), maxScore("ab"), "reached by a match at the start");
 });

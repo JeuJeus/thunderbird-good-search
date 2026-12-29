@@ -36,6 +36,24 @@ const charScore = (text: string, pos: number, prev: number): number => {
   return SCORE_MATCH + positionBonus(text, pos) + step;
 };
 
+/**
+ * The highest score any match of `pattern` can get, by charScore: the first
+ * character at the start of the text, each other one right after the one
+ * before, on a word boundary where that one is no word character. A gap never
+ * scores more (its penalty is at least the boundary bonus it might win).
+ * Holds for fuzzy, exact and wildcard matches (pass the segments joined).
+ */
+export const maxScore = (pattern: string): number => {
+  let score = 0;
+  for (let k = 0; k < pattern.length; k++) {
+    score +=
+      k === 0
+        ? SCORE_MATCH + BONUS_START * FIRST_CHAR_MULTIPLIER
+        : SCORE_MATCH + BONUS_CONSECUTIVE + (isWordChar(pattern.charAt(k - 1)) ? 0 : BONUS_BOUNDARY);
+  }
+  return score;
+};
+
 /** Where the greedy forward match of `pattern` from `start` puts each of its characters. */
 const positionsFrom = (pattern: string, text: string, start: number): number[] => {
   const positions: number[] = [];
