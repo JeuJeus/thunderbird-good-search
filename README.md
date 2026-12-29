@@ -87,7 +87,3 @@ npm run screenshot     # -> docs/screenshot.png, from dummy mail (needs Chromium
 - To debug, run `npm run dev`, then **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `build/manifest.json` (not `src/`: it holds no JavaScript); **Inspect** opens the background console, **Reload** applies a change.
 
 Code: `src/core/` pure logic (matching, query language, ranking), `src/background/` index and Thunderbird APIs, `src/popup/` and `src/options/` the UI, `src/thunderbird.ts` the typed Thunderbird API.
-
-## License
-
-AGPL-3.0-or-later. Copyright (C) 2026 Julius Figge. See [LICENSE](LICENSE).
