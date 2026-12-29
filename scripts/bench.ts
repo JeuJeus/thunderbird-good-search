@@ -142,7 +142,10 @@ for (let start = 0; start < count; start += BATCH_SIZE) {
   const ids = Array.from({ length: Math.min(count, start + BATCH_SIZE) - start }, (_, i) => start + i);
   body.addAll(ids.map(textOf));
 }
-const heap = process.memoryUsage().heapUsed / BYTES_PER_MB;
+// As the text service does once the stored texts are loaded.
+body.pack();
+// Typed arrays live outside the JS heap: count them too.
+const heap = (process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers) / BYTES_PER_MB;
 console.log(
   `indexed text of ${count} messages (~${WORDS_PER_TEXT} distinct words each) in ${fixed(msSince(indexedAt), 0, 0)} ms, heap ${fixed(heap, 0, 0)} MB`,
 );

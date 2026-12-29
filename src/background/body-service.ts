@@ -300,6 +300,7 @@ export const createBodyService = ({
     if (todo.length) {
       const seconds = Math.round((Date.now() - started) / MS_PER_SECOND);
       info(`[good-search] read ${todo.length} texts in ${seconds} s; ${failed.size} unreadable this session`);
+      index.pack();
     }
     await cleanUp();
   };
@@ -337,6 +338,7 @@ export const createBodyService = ({
         notify();
         await sleep(0);
       }
+      index.pack();
     } catch (error) {
       log("[good-search] could not load message texts:", error);
     }

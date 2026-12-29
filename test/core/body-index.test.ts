@@ -9,6 +9,7 @@ import {
   type IndexEntry,
 } from "../../src/core/body-index.ts";
 import { must } from "../fakes/records.ts";
+import { cell } from "../../src/core/cell.ts";
 
 const docsOf = (index: BodyIndex, set: DocumentSet | null): readonly string[] =>
   set ? index.keys().filter((key) => set[index.docOf(key)]) : [];
@@ -168,4 +169,43 @@ test("removed and replaced documents are compacted away: numbers, postings and w
   // Prefix lookups cached before compaction still work after it.
   index.addAll([["d", ["alphabet"], []]]);
   assert.deepEqual([...docsOf(index, index.match({ value: "alp" }))].sort(), ["a", "d"]);
+});
+
+test("packed postings answer like unpacked ones, through adds, replacements, removals and compaction", () => {
+  const seed = cell(5);
+  const rand = (below: number): number => {
+    seed.update((value) => (value * 16807) % 2147483647);
+    return seed.get() % below;
+  };
+  const vocabulary = ["radon", "regard", "rad", "reg", "invoice", "inv", "budget", "bu", "ra", "zz"];
+  const textOf = (): readonly string[] =>
+    tokenize(Array.from({ length: 1 + rand(6) }, () => vocabulary[rand(vocabulary.length)]).join(" "));
+  const loose = createBodyIndex({ compactAfter: 1e9, packAfter: 1e9 });
+  const tight = createBodyIndex({ compactAfter: 5, packAfter: 7 });
+  const matchedKeys = (index: BodyIndex, value: string, exact: boolean): readonly string[] => {
+    const set = index.match({ value, exact });
+    return set
+      ? index
+          .keys()
+          .filter((key) => set[index.docOf(key)] === 1)
+          .sort()
+      : [];
+  };
+  for (let step = 0; step < 400; step++) {
+    const key = `m${rand(40)}`;
+    if (rand(4) === 0) {
+      loose.removeAll([key]);
+      tight.removeAll([key]);
+    } else {
+      const entry = [key, textOf()] as const;
+      loose.addAll([entry]);
+      tight.addAll([entry]);
+    }
+    if (rand(10) === 0) tight.pack();
+    for (const value of ["ra", "radon reg", "inv", "bu zz", "*gard", "regard"]) {
+      for (const exact of [false, true]) {
+        assert.deepEqual(matchedKeys(tight, value, exact), matchedKeys(loose, value, exact), `${value} at ${step}`);
+      }
+    }
+  }
 });

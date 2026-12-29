@@ -12,6 +12,12 @@
 // It holds the words of every message (millions of postings) and changes as
 // texts are read, so it is built from arrays changed in place, not copied (see
 // eslint.config.ts). Its interface hands out nothing that can change it.
+//
+// Postings, the documents of each word, are kept in two parts. The packed part
+// is two typed arrays: every word's documents one after the other, and where
+// each word's run starts. That takes 4 bytes per posting instead of the 8 of a
+// plain array. The tail holds, per word, the documents added since, in plain
+// arrays; it is packed in once it grows large, and by pack().
 
 import { normalize } from "./normalize.ts";
 
@@ -96,6 +102,9 @@ export const wildcardTester = ({ segments, anchored, open }: WildWord, whole = f
   return (token) => pattern.test(token);
 };
 
+/** The tail is packed once it holds this many postings and at least as many as the packed part. */
+export const PACK_AFTER = 1_000_000;
+
 /** Compact once at least this many documents are removed (and they are at least half of all). */
 export const COMPACT_AFTER = 10_000;
 
@@ -119,6 +128,8 @@ export interface BodyIndex {
   readonly isStale: (key: string) => boolean;
   /** Add or replace documents. */
   readonly addAll: (entries: readonly IndexEntry[]) => void;
+  /** Pack the postings added since the last time into the compact part: after a burst of additions. */
+  readonly pack: () => void;
   readonly removeAll: (keys: readonly string[]) => void;
   /**
    * The documents matching a query term, or null if none can. Every word of the
@@ -136,13 +147,20 @@ interface TokenCacheEntry {
   upTo: number;
 }
 
-/** `compactAfter`: see COMPACT_AFTER; tests set it lower. */
+/** `compactAfter` and `packAfter`: see COMPACT_AFTER and PACK_AFTER; tests set them lower. */
 export const createBodyIndex = ({
   compactAfter = COMPACT_AFTER,
-}: { readonly compactAfter?: number } = {}): BodyIndex => {
+  packAfter = PACK_AFTER,
+}: { readonly compactAfter?: number; readonly packAfter?: number } = {}): BodyIndex => {
   const tokenIds = new Map<string, number>();
   const tokens: string[] = [];
-  const postings: number[][] = [];
+  // The packed postings: the documents of token id t are packed[starts[t]] up to
+  // packed[starts[t + 1]]. Token ids from starts.length - 1 on have none packed.
+  let packed = new Uint32Array(0);
+  let starts = new Uint32Array(1);
+  // The documents added since, per token id; and how many there are in all.
+  let tail: (number[] | undefined)[] = [];
+  let tailSize = 0;
   const keys: (string | null)[] = [];
   const docs = new Map<string, number>();
   const attached: (boolean | undefined)[] = [];
@@ -184,18 +202,84 @@ export const createBodyIndex = ({
     return renumbered;
   };
 
-  /** Rebuild the vocabulary and postings with the new document numbers, dropping words no document has left. */
-  const renumberPostings = (renumbered: Int32Array): void => {
-    const oldTokens = tokens.splice(0);
-    const oldPostings = postings.splice(0);
+  /**
+   * A tail for `size` tokens. Filled, not left empty: written at scattered
+   * token ids, an empty array would turn sparse, and much slower to write.
+   */
+  const emptyTail = (size: number): (number[] | undefined)[] =>
+    Array.from<number[] | undefined>({ length: size }).fill(undefined);
+
+  /** Call `fn` with each document of token `id`, in ascending order: the packed ones, then the tail. */
+  const forEachDocument = (id: number, fn: (doc: number) => void): void => {
+    for (let i = packedStart(id), end = packedEnd(id); i < end; i++) fn(packed[i] ?? 0);
+    for (const doc of tail[id] ?? []) fn(doc);
+  };
+
+  /**
+   * Pack every posting into new typed arrays, with documents renumbered by
+   * `renumbered` (-1 drops one), and drop the tokens no document has left:
+   * token ids change.
+   */
+  const repack = (renumbered: Int32Array): void => {
+    const counts = new Uint32Array(tokens.length);
+    let total = 0;
+    for (let id = 0; id < tokens.length; id++) {
+      forEachDocument(id, (doc) => {
+        if ((renumbered[doc] ?? -1) >= 0) counts[id] = (counts[id] ?? 0) + 1;
+      });
+      total += counts[id] ?? 0;
+    }
+    const kept = tokens.filter((_, id) => (counts[id] ?? 0) > 0);
+    const nextPacked = new Uint32Array(total);
+    const nextStarts = new Uint32Array(kept.length + 1);
+    let at = 0;
+    let next = 0;
+    for (let id = 0; id < tokens.length; id++) {
+      if (counts[id] === 0) continue;
+      nextStarts[next++] = at;
+      forEachDocument(id, (doc) => {
+        const target = renumbered[doc] ?? -1;
+        if (target >= 0) nextPacked[at++] = target;
+      });
+    }
+    nextStarts[next] = at;
+    packed = nextPacked;
+    starts = nextStarts;
+    tail = emptyTail(tokens.length);
+    tailSize = 0;
+    tokens.length = 0;
     tokenIds.clear();
-    for (const [id, token] of oldTokens.entries()) {
-      const list = (oldPostings[id] ?? []).map((doc) => renumbered[doc] ?? -1).filter((doc) => doc >= 0);
-      if (list.length === 0) continue;
+    for (const token of kept) {
       tokenIds.set(token, tokens.length);
       tokens.push(token);
-      postings.push(list);
     }
+  };
+
+  /** Pack the tail into new typed arrays, token ids and document numbers unchanged: copies whole runs. */
+  const packTail = (): void => {
+    const nextStarts = new Uint32Array(tokens.length + 1);
+    const nextPacked = new Uint32Array(packed.length + tailSize);
+    let at = 0;
+    for (let id = 0; id < tokens.length; id++) {
+      nextStarts[id] = at;
+      const start = packedStart(id);
+      const end = packedEnd(id);
+      nextPacked.set(packed.subarray(start, end), at);
+      at += end - start;
+      const added = tail[id] ?? [];
+      nextPacked.set(added, at);
+      at += added.length;
+    }
+    nextStarts[tokens.length] = at;
+    packed = nextPacked;
+    starts = nextStarts;
+    tail = emptyTail(tokens.length);
+    tailSize = 0;
+  };
+
+  /** Pack the tail once it is large: at least packAfter postings, and as many as are packed (so packing stays linear). */
+  const packIfLarge = (): void => {
+    if (tailSize >= packAfter && tailSize >= packed.length) packTail();
   };
 
   /**
@@ -206,7 +290,7 @@ export const createBodyIndex = ({
    */
   const compact = (): void => {
     if (removed < compactAfter || removed < docs.size) return;
-    renumberPostings(renumberDocuments());
+    repack(renumberDocuments());
     // Cached token ids point into the old vocabulary.
     tokenCache = new Map();
     removed = 0;
@@ -274,6 +358,10 @@ export const createBodyIndex = ({
     return tokensPassing(keyOf(wild.source), wildcardTester(wild, whole), ended ? [] : shorter(wild.source, 2, keyOf));
   };
 
+  /** Where the packed documents of token `id` start and end; none for tokens added since. */
+  const packedStart = (id: number): number => (id + 1 < starts.length ? (starts[id] ?? 0) : 0);
+  const packedEnd = (id: number): number => (id + 1 < starts.length ? (starts[id + 1] ?? 0) : 0);
+
   /**
    * The documents containing a token of every list in `lists`, as a set indexed
    * by document number (1 = in it). One counter per document: list i moves it
@@ -282,10 +370,19 @@ export const createBodyIndex = ({
   const intersect = (lists: readonly (readonly number[])[]): DocumentSet => {
     const set = lists.length <= MAX_UINT8 ? new Uint8Array(keys.length) : new Uint16Array(keys.length);
     /** Move the documents in `docs` that every list before `list` has on to `list + 1`. */
-    const count = (docs: readonly number[], list: number): void => {
-      for (const doc of docs) if (set[doc] === list) set[doc] = list + 1;
+    /**
+     * Move the documents of token `id` that every list before `list` has on to
+     * `list + 1`: the packed run, then the tail. The hot loop of text search, so
+     * no callback per posting.
+     */
+    const count = (id: number, list: number): void => {
+      for (let i = packedStart(id), end = packedEnd(id); i < end; i++) {
+        const doc = packed[i] ?? 0;
+        if (set[doc] === list) set[doc] = list + 1;
+      }
+      for (const doc of tail[id] ?? []) if (set[doc] === list) set[doc] = list + 1;
     };
-    for (const [i, ids] of lists.entries()) for (const id of ids) count(postings[id] ?? [], i);
+    for (const [list, ids] of lists.entries()) for (const id of ids) count(id, list);
     if (lists.length !== 1) for (let doc = 0; doc < set.length; doc++) set[doc] = set[doc] === lists.length ? 1 : 0;
     return set;
   };
@@ -319,14 +416,16 @@ export const createBodyIndex = ({
     docs.set(key, doc);
     for (const word of words) {
       const known = tokenIds.get(word);
-      if (known !== undefined) {
-        postings[known]?.push(doc);
-        continue;
+      const id = known ?? tokens.length;
+      if (known === undefined) {
+        tokenIds.set(word, id);
+        tokens.push(word);
       }
-      tokenIds.set(word, tokens.length);
-      tokens.push(word);
-      postings.push([doc]);
+      const added = tail[id];
+      if (added) added.push(doc);
+      else tail[id] = [doc];
     }
+    tailSize += words.length;
   };
 
   return {
@@ -345,7 +444,12 @@ export const createBodyIndex = ({
       if (entries.length === 0) return;
       entries.forEach(addDocument);
       compact();
+      packIfLarge();
       changed();
+    },
+
+    pack() {
+      if (tailSize > 0) packTail();
     },
 
     removeAll(list) {
