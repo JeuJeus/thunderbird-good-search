@@ -16,16 +16,23 @@ export interface Run {
   readonly match: boolean;
 }
 
-/** Split `text` into runs of highlighted and plain characters. */
+/**
+ * Split `text` into runs of highlighted and plain characters. Runs for every
+ * field of every shown row, so it works from the highlighted positions alone:
+ * runs start at 0, and wherever highlighting turns on or off.
+ */
 export const segments = (text: string, positions: readonly number[] = []): readonly Run[] => {
-  const marked = new Set(positions);
-  return Array.from({ length: text.length }, (_, i) => i).reduce<readonly Run[]>((runs, i) => {
-    const match = marked.has(i);
-    const last = runs.at(-1);
-    return last?.match === match
-      ? [...runs.slice(0, -1), { text: last.text + text.charAt(i), match }]
-      : [...runs, { text: text.charAt(i), match }];
-  }, []);
+  const marked = new Set(positions.filter((position) => position >= 0 && position < text.length));
+  if (marked.size === 0) return text ? [{ text, match: false }] : [];
+  const sorted = [...marked].sort((a, b) => a - b);
+  const onAt = sorted.filter((position) => !marked.has(position - 1));
+  const offAt = sorted.filter((position) => !marked.has(position + 1)).map((position) => position + 1);
+  // Highlights alternate with the plain text between them: [plain, on, plain, on, …, plain].
+  const runs = onAt.flatMap((on, k) => [
+    { text: text.slice(offAt[k - 1] ?? 0, on), match: false },
+    { text: text.slice(on, offAt[k]), match: true },
+  ]);
+  return [...runs, { text: text.slice(offAt.at(-1)), match: false }].filter((run) => run.text);
 };
 
 /** Positions from `start` (inclusive) to `end` (exclusive), moved to count from `start`. */

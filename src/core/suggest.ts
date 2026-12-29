@@ -115,25 +115,15 @@ export const tokenAt = (input: string, cursor: number): TokenAt => {
 const MAX_ADDRESS_TEXT = 4000;
 const BARE_ADDRESS = /^[^<>"]+@[^<>"]+$/;
 
+/**
+ * The pieces of a header string between the commas outside of quotes; a quote
+ * left open runs to the end. One character or quoted run at a time: linear,
+ * no backtracking. Empty pieces are left out.
+ */
+const MAILBOX_PIECE = /(?:[^,"]|"[^"]*"?)+/g;
+
 /** Split a header string at the commas outside of quotes. */
-const splitMailboxes = (text: string): readonly string[] => {
-  // Quotes and commas are ASCII: UTF-16 code units are enough to find them.
-  const { pieces, start } = Array.from({ length: text.length }, (_, i) => i).reduce<{
-    readonly pieces: readonly string[];
-    readonly start: number;
-    readonly quoted: boolean;
-  }>(
-    (state, i) => {
-      const char = text.charAt(i);
-      if (char === '"') return { ...state, quoted: !state.quoted };
-      if (char === "," && !state.quoted)
-        return { ...state, pieces: [...state.pieces, text.slice(state.start, i)], start: i + 1 };
-      return state;
-    },
-    { pieces: [], start: 0, quoted: false },
-  );
-  return [...pieces, text.slice(start)];
-};
+const splitMailboxes = (text: string): readonly string[] => text.match(MAILBOX_PIECE) ?? [];
 
 const unquoteName = (name: string): string =>
   name.length > 1 && name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;

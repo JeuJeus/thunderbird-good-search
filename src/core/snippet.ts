@@ -57,15 +57,23 @@ const windowStart = (norm: string, first: number): number => {
   return space >= 0 && space < first ? space + 1 : start;
 };
 
-/** The matches of `word` that begin before `end`. */
-const matchesBefore = (norm: string, word: QueryWord, end: number): readonly (readonly number[])[] =>
-  Array.from(matchesOf(norm, word)).filter((match) => (match[0] ?? end) < end);
+/** The matches of `word` that begin before `end`; the text after it is not scanned. */
+const matchesBefore = function* (
+  norm: string,
+  word: QueryWord,
+  end: number,
+): Generator<readonly number[], void, undefined> {
+  for (const match of matchesOf(norm, word)) {
+    if ((match[0] ?? end) >= end) return;
+    yield match;
+  }
+};
 
 /** The positions from `start` to `end` that a match of one of `words` covers, in order. */
 const markedIn = (norm: string, words: readonly QueryWord[], start: number, end: number): readonly number[] => {
   const marked = new Set(
     words
-      .flatMap((word) => matchesBefore(norm, word, end))
+      .flatMap((word) => [...matchesBefore(norm, word, end)])
       .flat()
       .filter((i) => i >= start && i < end),
   );
