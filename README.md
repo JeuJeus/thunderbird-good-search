@@ -1,6 +1,6 @@
 # Good Search for Thunderbird
 
-Thunderbird's search is slow, needs exact words and opens results in a separate tab. Good Search gives you a quick-open box instead: press a shortcut, type a few letters, and pick a message from ranked results across all accounts and folders as you type.
+Most apps you use every day find things as you type. Thunderbird searches by exact keywords, in a separate tab, and only after you're done typing. Good Search builds a local full-text index of every account and folder, so each keystroke returns ranked, typo-tolerant matches in about 5–40 ms, even on 100k messages.
 
 ![Good Search: results for "clock" across three accounts, with tags, flags and text snippets](docs/screenshot.png)
 
@@ -68,7 +68,7 @@ Per account and folder (inherited by subfolders):
 
 - The background script crawls every message's headers into an in-memory index and follows Thunderbird's change events.
 - It reads each message's text once, newest first, into a word index. Words and the first 20,000 characters (for snippets) are stored in IndexedDB.
-- Fuzzy matching (fzf-style) with a prefilter, top-k selection and incremental narrowing: a keystroke takes ~5–40 ms on 100k messages.
+- Fuzzy matching (fzf-style) with a prefilter, top-k selection and incremental narrowing.
 
 ## Development
 
