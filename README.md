@@ -7,11 +7,11 @@ Most apps you use every day find things as you type. Thunderbird searches by exa
   <img alt="Good Search: results for &quot;clock&quot; across three accounts, with tags, flags and text snippets" src="docs/screenshot-light.png" />
 </picture>
 
-Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anywhere.
+Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anywhere. It can only read accounts, messages and tags, and store its index.
 
 ## Usage
 
-Press **Alt+Shift+Space** or click the toolbar button. While indexing, the button's icon shows a progress ring with the percentage: blue for folders, grey for message text; hover it for details.
+Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it under Add-ons Manager → gear → **Manage Extension Shortcuts**) or click the toolbar button. While indexing, the button's icon shows a progress ring with the percentage: blue for folders, grey for message text; hover it for details.
 
 | Query                                   | Matches                                                          |
 | --------------------------------------- | ---------------------------------------------------------------- |
@@ -51,28 +51,26 @@ Press **Alt+Shift+Space** or click the toolbar button. While indexing, the butto
 
 Open **Settings** in the search window's footer.
 
-- **Opening:** shows the shortcut, and sets what `Enter` and a click do: show in folder, open in a tab or a window. `Shift`/`Ctrl+Enter` matching that choice show the folder instead.
+- **Opening:** shows the shortcut, and sets what `Enter` and a click do: show in folder, open in a tab or a window. If that is a tab, `Shift+Enter` shows the folder instead; if a window, `Ctrl+Enter` does.
 
 Per account and folder (inherited by subfolders):
 
 - **Search** off: not indexed, never found.
 - **Text** off: found by its headers, but the message text is never read.
-- Server accounts (IMAP, News, Exchange) are marked while **Text** is on: reading their text downloads mail not stored offline.
+- Server accounts (IMAP, News, Exchange) are marked while **Text** is on.
 
 ## Good to know
 
-- **IMAP:** reading message text downloads messages that are not stored offline. Turn **Text** off for such accounts if that is a problem.
+- **IMAP, News, Exchange:** reading message text downloads messages that are not stored offline. Turn **Text** off for such accounts if that is a problem.
 - **First start:** the header index rebuilds each time Thunderbird starts (message ids last one session); this takes seconds. The text index is kept across restarts, so only new mail is read again.
-- **Shortcut:** works in Thunderbird windows only, not system-wide. Change it under Add-ons Manager → gear → **Manage Extension Shortcuts**.
 - **Encrypted mail** (OpenPGP, S/MIME) is found by its headers only: its text is never decrypted, read or stored, and `has:attachment` does not see its files.
-- **Text matching** is by word start: `gard` does not find "Regard", `*gard` does.
 - More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).
 
 ## How it works
 
 - The background script crawls every message's headers into an in-memory index and follows Thunderbird's change events.
-- It reads each message's text once, newest first, into a word index. Words, a snapshot of the word index (for a fast start) and the first 20,000 characters (for snippets) are stored in IndexedDB.
-- Fuzzy matching (fzf-style) with a prefilter, top-k selection and incremental narrowing.
+- It reads each message's text once, newest first, into a word index. Words, a snapshot of the word index (for a fast start) and the first 20,000 characters (for snippets) are stored locally in the add-on's storage.
+- Fuzzy matching with a prefilter, top-k selection and incremental narrowing.
 
 ## Development
 
