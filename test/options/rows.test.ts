@@ -130,3 +130,13 @@ test("account rows carry their type; accountTypeOf labels it and marks server ac
   assert.equal(accountTypeOf("something-new"), null);
   assert.equal(accountTypeOf(undefined), null);
 });
+
+test("turning Search off and on again keeps a folder's own Text off", () => {
+  const rows = rowsOf(accounts, normalizeSettings());
+  const inbox = must(rows[1]);
+  const textOff = toggled(normalizeSettings(), inbox, "textRead", false);
+  const searchOff = toggled(textOff, inbox, "searched", false);
+  assert.deepEqual(view(rowsOf(accounts, searchOff)).slice(1, 2), ["  Inbox --?"]);
+  const searchOn = toggled(searchOff, inbox, "searched", true);
+  assert.deepEqual(view(rowsOf(accounts, searchOn)).slice(1, 2), ["  Inbox S-"]);
+});

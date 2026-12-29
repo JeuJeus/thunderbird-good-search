@@ -90,9 +90,32 @@ export const exclusionOf = (settings: Settings, accountId: string | undefined, p
 const isOwnExclusion = (exclusion: Exclusion, accountId: string, path: string): boolean =>
   exclusion.accountId === accountId && exclusion.path === path;
 
-/** The exclusion set on exactly this folder (or account, for path ""), not inherited. */
-export const ownExclusionOf = (settings: Settings, accountId: string, path: string): Scope | null =>
-  settings.exclusions.find((exclusion) => isOwnExclusion(exclusion, accountId, folderPath(path)))?.scope ?? null;
+/** The exclusion set on exactly this folder (or account, for path ""), not inherited. "search" wins over "text". */
+export const ownExclusionOf = (settings: Settings, accountId: string, path: string): Scope | null => {
+  const scopes = settings.exclusions
+    .filter((exclusion) => isOwnExclusion(exclusion, accountId, folderPath(path)))
+    .map((exclusion) => exclusion.scope);
+  if (scopes.includes("search")) return "search";
+  return scopes.length ? "text" : null;
+};
+
+/**
+ * New settings with this folder's own exclusion of `scope` added or removed,
+ * leaving one of the other scope as it is: turning Search off and on again
+ * keeps a folder's Text off.
+ */
+export const withOwnScope = (
+  settings: Settings,
+  { accountId, path }: { readonly accountId: string; readonly path: string },
+  scope: Scope,
+  excluded: boolean,
+): Settings => {
+  const target = folderPath(path);
+  const others = settings.exclusions.filter(
+    (exclusion) => !(isOwnExclusion(exclusion, accountId, target) && exclusion.scope === scope),
+  );
+  return { ...settings, exclusions: excluded ? [...others, { accountId, path: target, scope }] : others };
+};
 
 /** New settings with this folder's own exclusion set to `scope`, or removed for null. */
 export const withExclusion = (settings: Settings, accountId: string, path: string, scope: Scope | null): Settings => {

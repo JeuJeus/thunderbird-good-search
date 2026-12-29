@@ -3,7 +3,7 @@
 // The rows of the options page: every account and its folders, each with the
 // state of its two switches ("searched", "text read").
 
-import { exclusionOf, ownExclusionOf, withExclusion, type Scope, type Settings } from "../core/settings.ts";
+import { exclusionOf, ownExclusionOf, withOwnScope, type Scope, type Settings } from "../core/settings.ts";
 import { folderPath } from "../core/record.ts";
 import { lookup } from "../core/lookup.ts";
 import type { MailAccount, MailFolder } from "../thunderbird.ts";
@@ -134,4 +134,4 @@ const SCOPE_OF_SWITCH: Readonly<Record<Switch, Scope>> = { searched: "search", t
 
 /** The settings after flipping a row's switch to `on`. */
 export const toggled = (settings: Settings, row: Row, which: Switch, on: boolean): Settings =>
-  withExclusion(settings, row.accountId, row.path, on ? null : SCOPE_OF_SWITCH[which]);
+  withOwnScope(settings, row, SCOPE_OF_SWITCH[which], !on);
