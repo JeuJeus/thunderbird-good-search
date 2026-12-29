@@ -76,10 +76,11 @@ Per account and folder (inherited by subfolders):
 
 ```sh
 npm install
-npm run check          # type check, lint, format check, tests (as CI)
+npm run check          # type check, lint, format check, tests, add-on lint (as CI)
 npm run format         # apply Prettier
 npm run build          # -> build/ (compiled add-on) and dist/good-search-<version>.xpi
 npm run dev            # keep build/ up to date while editing
+npm run lint:addon     # build, then check it as addons.thunderbird.net does
 npm run screenshot     # -> docs/screenshot-{light,dark}.png, from dummy mail (needs Chromium)
 ```
 

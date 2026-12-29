@@ -10,14 +10,16 @@
     "lint": "eslint --flag unstable_native_nodejs_ts_config .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run lint:addon",
     "build": "./scripts/build.sh",
+    "lint:addon": "npm run build && node scripts/lint-addon.ts",
     "dev": "node scripts/dev.ts",
     "screenshot": "./scripts/screenshot/take.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "addons-linter": "^10.18.0",
     "eslint": "^10.17.0",
     "eslint-plugin-functional": "^10.0.1",
     "globals": "^17.15.1",
