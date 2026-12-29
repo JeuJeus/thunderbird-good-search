@@ -6,7 +6,7 @@ Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anyw
 
 ## Usage
 
-Press **Alt+Shift+Space** or click the toolbar button. While indexing, the button shows how far it is: a blue percentage for folders, a grey one for message text; hover it for details.
+Press **Alt+Shift+Space** or click the toolbar button. While indexing, the ring in the button's icon fills up: blue for folders, grey for message text; hover it for details.
 
 | Query                                   | Matches                                                          |
 | --------------------------------------- | ---------------------------------------------------------------- |

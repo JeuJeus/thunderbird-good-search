@@ -11,7 +11,7 @@ import { createIdbStore, createSessionMarker } from "./background/store.js";
 import { openMessage, parseOpenRequest, messageExists } from "./background/open.js";
 import { createOverlay } from "./background/overlay.js";
 import { createLabeler } from "./background/labels.js";
-import { createBadge } from "./background/badge.js";
+import { createButton } from "./background/button.js";
 import { SETTINGS_KEY, normalizeSettings, sameExclusions, isSearched, isTextRead } from "./core/settings.js";
 
 const api = globalThis.messenger ?? globalThis.browser;
@@ -43,10 +43,10 @@ const bodies = createBodyService({ api, store, headers: service, readsText: (rec
 const bodiesStarted = ready.then(() => bodies.start());
 
 // Indexing progress on the toolbar button.
-const badge = createBadge({ api, status: () => ({ ...service.status(), text: bodies.status() }) });
-service.subscribe(badge.update);
-bodies.subscribe(badge.update);
-badge.flush();
+const button = createButton({ api, status: () => ({ ...service.status(), text: bodies.status() }) });
+service.subscribe(button.update);
+bodies.subscribe(button.update);
+button.flush();
 
 api.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local" || !(SETTINGS_KEY in changes)) return;
