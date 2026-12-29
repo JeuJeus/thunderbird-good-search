@@ -253,7 +253,9 @@ export const createIndexService = ({
     moved: async (original: MessageList, moved: MessageList) => {
       const kept = cell<ReadonlySet<number>>(new Set());
       await forEachPage(moved, (page) => {
-        kept.update((ids) => new Set([...ids, ...idsOf(page)]));
+        // A copy moved into a folder that is not indexed keeps nothing.
+        const indexed = page.filter((header) => includes(toRecord(header)));
+        kept.update((ids) => new Set([...ids, ...idsOf(indexed)]));
         return upsertPage(page);
       });
       await forEachPage(original, (page) => remove(idsOf(page).filter((id) => !kept.get().has(id))));

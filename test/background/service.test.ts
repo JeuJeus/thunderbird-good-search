@@ -161,6 +161,22 @@ test("excluded folders are neither crawled nor fed by live events", async () => 
   assert.deepEqual(indexedIds(service), [3]);
 });
 
+test("a message moved, with its id, into an excluded folder leaves the index", async () => {
+  const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox)], Work: [] } });
+  const service = createIndexService({
+    api,
+    store: fakeStore(),
+    session: fakeSession(),
+    includes: (r) => r.folder !== "Work",
+    log: noLog,
+  });
+  service.register();
+  await service.start();
+  await service.idle();
+  await api.messages.onMoved.fire(api.paginate([header(1, inbox)]), api.paginate([header(1, work)]));
+  assert.deepEqual(indexedIds(service), []);
+});
+
 test("label adds to every record, and relabel applies a change to all of them", async () => {
   const names = cell<Readonly<Record<string, string>>>({ acc: "Work" });
   const api = fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox)] } });
