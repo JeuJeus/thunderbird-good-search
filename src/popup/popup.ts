@@ -36,6 +36,9 @@ interface SuggestionState {
   readonly end: number;
   readonly items: readonly Suggestion[];
   readonly selected: number;
+  /** The input the last request was for, and the input `items` were made for. */
+  readonly asked: string;
+  readonly shownFor: string;
 }
 
 interface PopupState {
@@ -56,7 +59,15 @@ interface PopupState {
   readonly openMode: OpenMode;
 }
 
-const suggestions = cell<SuggestionState>({ seq: 0, start: 0, end: 0, items: [], selected: 0 });
+const suggestions = cell<SuggestionState>({
+  seq: 0,
+  start: 0,
+  end: 0,
+  items: [],
+  selected: 0,
+  asked: "",
+  shownFor: "",
+});
 const state = cell<PopupState>({
   seq: 0,
   query: null,
@@ -225,7 +236,7 @@ const renderSuggestions = (): void => {
 
 const requestSuggestions = (): void => {
   const seq = suggestions.get().seq + 1;
-  suggestions.update((current) => ({ ...current, seq }));
+  suggestions.update((current) => ({ ...current, seq, asked: input.value }));
   send({ type: "suggest", query: input.value, cursor: input.selectionStart ?? input.value.length, seq });
 };
 
@@ -238,9 +249,10 @@ const moveSuggestion = (delta: number): void => {
 
 /** Put suggestion `index` in place of the word it completes, then search and suggest again. */
 const complete = (index: number): void => {
-  const { items, start, end } = suggestions.get();
+  const { items, start, end, shownFor } = suggestions.get();
   const item = items[index];
-  if (!item) return;
+  // Typed on since these were suggested: their offsets are for another input.
+  if (!item || input.value !== shownFor) return;
   const before = input.value.slice(0, start);
   const rest = input.value.slice(end);
   const after = item.insert.endsWith(" ") ? rest.replace(/^\s+/, "") : rest;
@@ -341,6 +353,7 @@ const showSuggestions = (message: Extract<BackgroundMessage, { readonly type: "s
     end: message.end,
     items: message.items,
     selected: 0,
+    shownFor: current.asked,
   }));
   renderSuggestions();
 };
