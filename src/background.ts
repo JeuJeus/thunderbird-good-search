@@ -107,6 +107,19 @@ api.runtime.onConnect.addListener((port) => {
 });
 
 /**
+ * Run `work` once the reply to the popup's message is on its way. Closing the
+ * popup before that leaves the reply nowhere to go, which Thunderbird logs as
+ * "Promise rejected after context unloaded".
+ */
+const afterReply = (work: () => Promise<unknown>): void => {
+  setTimeout(() => {
+    work().catch((error: unknown) => {
+      console.warn("[good-search] could not finish the popup's request:", error);
+    });
+  });
+};
+
+/**
  * Open a message from the popup: close the popup, then open the message in the
  * window below. A message that is gone is dropped from the index instead, and
  * the popup, still open, is told so: `{gone: true}`.
@@ -117,9 +130,17 @@ const openRequested = async ({ id, mode }: OpenRequest): Promise<{ readonly gone
     return { gone: true };
   }
   const windowId = overlay.parentWindowId();
-  await overlay.close();
-  await openMessage(api, id, mode, windowId);
+  afterReply(async () => {
+    await overlay.close();
+    await openMessage(api, id, mode, windowId);
+  });
   return { opened: true };
+};
+
+/** Close the popup at its request, after answering it (see afterReply). */
+const closeRequested = (): Promise<{ readonly closed: true }> => {
+  afterReply(() => overlay.close());
+  return Promise.resolve({ closed: true });
 };
 
 const isClose = (message: unknown): boolean =>
@@ -129,5 +150,5 @@ api.runtime.onMessage.addListener((message, sender) => {
   if (!isOwn(sender)) return undefined;
   const request = parseOpenRequest(message);
   if (request) return openRequested(request);
-  return isClose(message) ? overlay.close() : undefined;
+  return isClose(message) ? closeRequested() : undefined;
 });
