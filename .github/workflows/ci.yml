@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly too, so a new Thunderbird release or ESR is tested even when nothing is pushed.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -35,14 +38,15 @@ jobs:
       - run: npm run lint:addon
 
   # The built add-on in a real Thunderbird (scripts/e2e/run.ts): the oldest version
-  # the manifest allows, and the newest release. Thunderbird downloads are cached.
+  # the manifest allows, and whatever Mozilla ships now, the newest release and the
+  # newest ESR, looked up at every run. Thunderbird downloads are cached per version.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        thunderbird: [140.0esr, latest]
+        thunderbird: [140.0esr, esr, latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

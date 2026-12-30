@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Get a Thunderbird for the end-to-end test, and start it. A version
-// ("140.0esr", or "latest" for the newest release) is downloaded once from
+// ("140.0esr"; "latest" for the newest release, "esr" for the newest ESR) is downloaded once from
 // Mozilla's release archive into .e2e/, checked against the archive's
 // SHA512SUMS, and unpacked. Linux x86-64 only. THUNDERBIRD=/path/to/thunderbird
 // uses an installed one instead.
@@ -23,13 +23,22 @@ const HTTP_PARTIAL = 206;
 /** How long Thunderbird gets to quit before it is killed. */
 const STOP_TIMEOUT_MS = 10_000;
 
-/** The newest Thunderbird release, e.g. "162.0". */
-export const latestVersion = async (): Promise<string> => {
+/** The names that stand for whatever Mozilla currently ships, and their keys in product-details. */
+const CURRENT: Readonly<Record<string, string>> = {
+  latest: "LATEST_THUNDERBIRD_VERSION",
+  esr: "THUNDERBIRD_ESR",
+};
+
+/** `version` as a release number: "latest" is the newest release (e.g. "162.0"), "esr" the newest ESR (e.g. "153.9.0esr"). */
+export const resolveVersion = async (version: string): Promise<string> => {
+  const key = Object.hasOwn(CURRENT, version) ? CURRENT[version] : undefined;
+  if (!key) return version;
   const response = await fetch(VERSIONS);
   if (!response.ok) throw new Error(`${VERSIONS}: HTTP ${response.status}`);
-  const versions = (await response.json()) as { readonly LATEST_THUNDERBIRD_VERSION?: string };
-  if (!versions.LATEST_THUNDERBIRD_VERSION) throw new Error(`${VERSIONS}: no LATEST_THUNDERBIRD_VERSION`);
-  return versions.LATEST_THUNDERBIRD_VERSION;
+  const versions = (await response.json()) as Readonly<Record<string, string | undefined>>;
+  const resolved = versions[key];
+  if (!resolved) throw new Error(`${VERSIONS}: no ${key}`);
+  return resolved;
 };
 
 /** The tarball's name and SHA-512 for `version`, from the archive's SHA512SUMS. */
@@ -76,11 +85,11 @@ const download = async (url: string, file: string, stalls = 0): Promise<void> =>
 
 const sha512Of = (file: string): string => createHash("sha512").update(readFileSync(file)).digest("hex");
 
-/** The thunderbird binary for `version` ("latest" allowed), downloaded into `cache` if missing. */
+/** The thunderbird binary for `version` ("latest" and "esr" allowed), downloaded into `cache` if missing. */
 export const thunderbirdBinary = async (version: string, cache: string): Promise<string> => {
   const fromEnv = process.env["THUNDERBIRD"];
   if (fromEnv) return fromEnv;
-  const resolved = version === "latest" ? await latestVersion() : version;
+  const resolved = await resolveVersion(version);
   const dir = join(cache, `thunderbird-${resolved}`);
   const binary = join(dir, "thunderbird", "thunderbird");
   if (existsSync(binary)) return binary;

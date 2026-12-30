@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // End-to-end test: the built add-on in a real Thunderbird.
-//   node scripts/e2e/run.ts [version]     version: 140.0esr (default), latest, or any release
+//   node scripts/e2e/run.ts [version]     version: 140.0esr (default), latest, esr, or any release
 // Builds a throwaway profile with made-up mail (profile.ts), installs
 // dist/good-search-<version>.xpi like a user would, and drives it over
 // Marionette (marionette.ts, chrome.ts): the shortcut, indexing, the query
