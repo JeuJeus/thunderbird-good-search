@@ -4,7 +4,7 @@
 // to ~100k records, so the per-record path uses plain loops and allocates
 // nothing (see eslint.config.ts). Queries are compiled once per search.
 
-import { normalize } from "./normalize.ts";
+import { fold, foldOrigins, unfoldPositions } from "./normalize.ts";
 import {
   fuzzyScore,
   exactScore,
@@ -23,6 +23,9 @@ import { recency } from "./time.ts";
 import { inDateRange, literalLength, searchesText, type HeaderField, type Query, type Term } from "./query.ts";
 import type { BodyIndex, DocumentSet } from "./body-index.ts";
 import { isCheckablePhrase } from "./phrase.ts";
+
+/** Every header field a record is prepared with. */
+const HEADER_FIELDS = ["subject", "author", "recipients", "folder", "tags"] as const satisfies readonly HeaderField[];
 
 /** The fields a free word (no `key:`) is matched in. */
 export const SEARCH_FIELDS = ["subject", "author", "recipients", "folder"] as const satisfies readonly HeaderField[];
@@ -43,12 +46,14 @@ const RECENCY_HALF_LIFE_DAYS = 30;
 
 const FIELD_SEPARATOR = "\u0001";
 
-/** A record's header fields, normalized, and all of them joined (`all`), for prefiltering. */
+/** A record's header fields, folded (see fold() in normalize.ts), and all of them joined (`all`), for prefiltering. */
 export type PreparedText = Readonly<Record<HeaderField | "all", string>>;
 
 export interface PreparedEntry {
   readonly record: MessageRecord;
   readonly text: PreparedText;
+  /** For fields whose folded text is longer than the original (a ß in it): see foldOrigins(). */
+  readonly origins?: Readonly<Partial<Record<HeaderField, readonly number[]>>>;
 }
 
 /** Highlight positions per header field. */
@@ -86,13 +91,26 @@ export interface SearchOptions {
  * The folder field holds the account name too ("work/inbox"), so `in:` finds either.
  */
 export const prepare = (record: MessageRecord): PreparedEntry => {
-  const subject = normalize(record.subject);
-  const author = normalize(record.author);
-  const recipients = normalize(record.recipients);
-  const folder = normalize(placeOf(record));
-  const tags = normalize(tagTextOf(record));
+  const raw: Readonly<Record<HeaderField, string>> = {
+    subject: record.subject,
+    author: record.author,
+    recipients: record.recipients,
+    folder: placeOf(record),
+    tags: tagTextOf(record),
+  };
+  const { subject, author, recipients, folder, tags } = {
+    subject: fold(raw.subject),
+    author: fold(raw.author),
+    recipients: fold(raw.recipients),
+    folder: fold(raw.folder),
+    tags: fold(raw.tags),
+  };
   const all = [subject, author, recipients, folder, tags].join(FIELD_SEPARATOR);
-  return { record, text: { subject, author, recipients, folder, tags, all } };
+  const text = { subject, author, recipients, folder, tags, all };
+  const origins = Object.fromEntries(
+    HEADER_FIELDS.map((field) => [field, foldOrigins(raw[field])] as const).filter(([, found]) => found),
+  );
+  return Object.keys(origins).length ? { record, text, origins } : { record, text };
 };
 
 const recencyBonus = (date: number, now: number): number =>
@@ -360,7 +378,7 @@ const allMatch = (positive: readonly PositiveTerm[], text: PreparedText, doc: nu
 
 /** Highlights in the header fields, and the terms that only matched the text. */
 const highlightsOf = (
-  text: PreparedText,
+  { text, origins }: PreparedEntry,
   terms: readonly Term[],
 ): { readonly highlights: Highlights; readonly bodyTerms: readonly string[] } =>
   terms
@@ -369,7 +387,8 @@ const highlightsOf = (
       ({ highlights, bodyTerms }, term) => {
         const hit = isBodyTerm(term) ? null : termHighlight(term, text);
         if (!hit) return { highlights, bodyTerms: [...bodyTerms, term.value] };
-        const positions = [...new Set([...(highlights[hit.field] ?? []), ...hit.positions])].sort((a, b) => a - b);
+        const found = unfoldPositions(hit.positions, origins?.[hit.field] ?? null);
+        const positions = [...new Set([...(highlights[hit.field] ?? []), ...found])].sort((a, b) => a - b);
         return { highlights: { ...highlights, [hit.field]: positions }, bodyTerms };
       },
       { highlights: {}, bodyTerms: [] },
@@ -422,7 +441,7 @@ export const search = (
     total: matched.length,
     matched,
     results: top.items().map(({ entry, score }) => {
-      const found = highlightsOf(entry.text, query.terms);
+      const found = highlightsOf(entry, query.terms);
       return {
         record: entry.record,
         score,

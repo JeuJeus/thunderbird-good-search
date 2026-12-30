@@ -14,6 +14,7 @@
 import { cell } from "../core/cell.ts";
 import type { MessageRecord } from "../core/record.ts";
 import type { StorageArea } from "../thunderbird.ts";
+import { foldSharpS } from "../core/normalize.ts";
 
 const DB_NAME = "good-search";
 // Version 3 drops the texts stored before: they may hold the decrypted text of
@@ -82,6 +83,17 @@ interface TokenRow {
   readonly tokens?: string;
   readonly attachments?: readonly string[];
 }
+
+/**
+ * The words of a stored row. Rows stored before ß was spelled out as "ss" are
+ * folded here (see fold() in core/normalize.ts), so their texts need not be
+ * read again; two words that fold into one ("grüsse", "grüße") are kept once.
+ */
+export const storedWords = (tokens: string | undefined): readonly string[] => {
+  if (!tokens) return [];
+  const folded = foldSharpS(tokens);
+  return folded === tokens ? tokens.split(" ") : [...new Set(folded.split(" "))];
+};
 
 interface TextRow {
   readonly key: string;
@@ -193,7 +205,7 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
     if (!last) return;
     yield rows.map(({ key, tokens, attachments }) => ({
       key,
-      tokens: tokens ? tokens.split(" ") : [],
+      tokens: storedWords(tokens),
       attachments,
     }));
     if (rows.length === batchSize) yield* tokenBatches(batchSize, last.key);

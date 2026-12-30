@@ -8,7 +8,7 @@
 // A suggestion replaces the word at the cursor: `{start, end}` of the input.
 // Values come from a vocabulary built from the index (buildVocabulary).
 
-import { normalize } from "./normalize.ts";
+import { fold } from "./normalize.ts";
 import { fuzzyScore, exactScore, isSubsequence, NO_MATCH } from "./fuzzy.ts";
 import { lookup } from "./lookup.ts";
 import { placeOf, type MessageRecord } from "./record.ts";
@@ -219,7 +219,7 @@ const mergeValues = (
   ]
     .map((group) => {
       const [{ value, label } = { value: "", label: "" }] = group;
-      return { value, label, text: normalize(label), weight: sum(group.map(({ weight }) => weight)) };
+      return { value, label, text: fold(label), weight: sum(group.map(({ weight }) => weight)) };
     })
     .sort((a, b) => b.weight - a.weight);
 
@@ -339,7 +339,7 @@ const valueSuggestions = (
     detail,
     kind: "value",
   });
-  const typed = normalize(prefix);
+  const typed = fold(prefix);
   if (kind === "date") return dateValues(prefix, now).map(({ value, detail }) => make(value, value, detail));
   const fixed = STATIC_VALUES[kind];
   if (fixed) {
@@ -358,7 +358,7 @@ const FREE_WORD_KINDS: readonly (readonly [VocabularyKind, string])[] = [
 
 /** For a plain word: senders, places and tags containing it, as filters. */
 const freeWordSuggestions = (word: string, vocabulary: Vocabulary | null, limit: number): readonly Suggestion[] => {
-  const typed = normalize(word);
+  const typed = fold(word);
   if (typed.length < MIN_FREE_WORD || !vocabulary) return [];
   return FREE_WORD_KINDS.flatMap(([kind, key]) =>
     rankValues(vocabulary[kind], typed, FREE_PER_KIND, exactScore).map(({ value, label }): Suggestion => ({

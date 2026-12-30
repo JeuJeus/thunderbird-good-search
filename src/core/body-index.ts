@@ -19,7 +19,7 @@
 // plain array. The tail holds, per word, the documents added since, in plain
 // arrays; it is packed in once it grows large, and by pack().
 
-import { normalize } from "./normalize.ts";
+import { fold } from "./normalize.ts";
 
 /** A word of message text: a run of letters and digits. */
 export const WORD = /[\p{L}\p{N}]+/gu;
@@ -31,10 +31,10 @@ const MATCH_CACHE_SIZE = 64;
 const MAX_UINT8 = 0xff;
 const TOKEN_CACHE_SIZE = 256;
 
-/** The distinct normalized words of `text`, in order of first appearance. */
+/** The distinct folded words of `text` (see fold() in normalize.ts), in order of first appearance. */
 export const tokenize = (text: string): readonly string[] => {
   const seen = new Set<string>();
-  for (const [token] of normalize(text).matchAll(WORD)) {
+  for (const [token] of fold(text).matchAll(WORD)) {
     if (token.length < MIN_TOKEN_LENGTH || token.length > MAX_TOKEN_LENGTH) continue;
     seen.add(token);
     if (seen.size >= MAX_TOKENS_PER_DOCUMENT) break;
@@ -144,8 +144,11 @@ export interface BodyIndex {
   readonly restore: (snapshot: unknown) => boolean;
 }
 
-/** Bumped when the snapshot's layout changes: older snapshots are then rebuilt from the stored words. */
-export const SNAPSHOT_FORMAT = 1;
+/**
+ * Bumped when the snapshot's layout or its words change: older snapshots are
+ * then rebuilt from the stored words. 2: ß spelled out as "ss".
+ */
+export const SNAPSHOT_FORMAT = 2;
 
 /**
  * The index as stored: structured-clonable, so IndexedDB takes it as it is.

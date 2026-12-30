@@ -18,7 +18,7 @@
 import { cell } from "../core/cell.ts";
 import { createBodyIndex, tokenize, type BodyIndex, type IndexEntry } from "../core/body-index.ts";
 import type { Highlighted } from "../core/display.ts";
-import { normalize } from "../core/normalize.ts";
+import { fold } from "../core/normalize.ts";
 import type { MessageRecord } from "../core/record.ts";
 import type { SearchResult } from "../core/search.ts";
 import { hasPhrase } from "../core/phrase.ts";
@@ -33,7 +33,7 @@ import type { IndexChange, MessageIndex } from "./message-index.ts";
 import type { StoredBody, StoredTokens, Store } from "./store.ts";
 
 const MAX_STORED_TEXT = 20_000;
-/** Texts kept in memory for snippets, normalized: typing on shows mostly the same results. */
+/** Texts kept in memory for snippets, folded for matching: typing on shows mostly the same results. */
 const SNIPPET_CACHE_SIZE = 200;
 const MS_PER_SECOND = 1000;
 const DEFAULT_CONCURRENCY = 4;
@@ -213,7 +213,7 @@ export const createBodyService = ({
       const cached = snippetTexts.get(key);
       if (cached) return cached;
       const text = loaded.get(key);
-      return text === undefined ? null : { text, norm: normalize(text) };
+      return text === undefined ? null : { text, norm: fold(text) };
     };
     const texts = new Map<string, SnippetText>();
     for (const key of keys) {

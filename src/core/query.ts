@@ -15,7 +15,7 @@
 //   after: newer:   on or after a date    before: older:  before a date
 //                   dates: 2025, 2025-01, 2025-01-15 (local time); ages: 30d 2w 6m 1y
 
-import { normalize } from "./normalize.ts";
+import { fold } from "./normalize.ts";
 import { isSubsequence } from "./fuzzy.ts";
 import { lookup } from "./lookup.ts";
 
@@ -26,7 +26,7 @@ export type Field = HeaderField | "body" | "any";
 
 interface TermBase {
   readonly field: Field;
-  /** Normalized (see normalize.ts). */
+  /** Folded for matching (see fold() in normalize.ts). */
   readonly value: string;
   /** As typed, without quotes. */
   readonly raw: string;
@@ -181,7 +181,7 @@ const parseDate = (op: DateFilter["op"], rest: string, negate: boolean, now: num
 const parseTerm = (field: Field | undefined, raw: string, negate: boolean): Token | null => {
   const { quoted, text } = unquote(raw);
   if (!text) return null;
-  const value = normalize(text);
+  const value = fold(text);
   const term: PlainTerm = { field: field ?? "any", value, raw: text, exact: quoted, negate };
   if (!value.includes("*")) return { kind: "term", term };
   // Wildcards: the literal pieces between the stars. Nothing but stars matches anything: drop it.

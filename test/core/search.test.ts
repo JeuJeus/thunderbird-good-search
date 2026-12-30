@@ -226,3 +226,17 @@ test("* in the message text works within a word: *gard finds Regard", () => {
   assert.deepEqual(ids(run(records, "body:*ar", { body })), [1, 2]);
   assert.deepEqual(must(run(records, "*gard", { body }).results[0]).bodyTerms, ["*gard"]);
 });
+
+test("ß and ss find each other, and the highlight covers the original letters", () => {
+  const records = [
+    rec(1, { subject: "Grüße aus München" }),
+    rec(2, { subject: "Viele Grüsse" }),
+    rec(3, { subject: "Gras" }),
+  ];
+  assert.deepEqual(ids(run(records, "grusse")), [1, 2]);
+  assert.deepEqual(ids(run(records, "gruße")), [1, 2]);
+  assert.deepEqual(ids(run(records, '"grüße aus"')), [1]);
+  const [first] = run(records, "grusse").results;
+  const subject = must(first).record.subject;
+  assert.equal((must(first).highlights.subject ?? []).map((i) => subject.charAt(i)).join(""), "Grüße");
+});

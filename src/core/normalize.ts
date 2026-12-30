@@ -46,3 +46,32 @@ export const normalize = (text: string | null | undefined): string => {
   for (let i = 0; i < text.length; i++) out += foldUnit(text.charAt(i));
   return out;
 };
+
+// ß (and ẞ, which normalize() lowercases to it) is spelled "ss" when it is not
+// at hand, so "grusse" should find "Grüße". That makes the text longer, which
+// normalize() must not: fold() does it on top, for matching, and foldOrigins()
+// maps positions in the folded text back to the original for highlighting.
+const SHARP_S = "ß";
+const SHARP_S_SPELLED = "ss";
+const HAS_SHARP_S = /[ßẞ]/u;
+
+/** A normalized string (see normalize()) with ß spelled out as "ss". */
+export const foldSharpS = (norm: string): string =>
+  norm.includes(SHARP_S) ? norm.replaceAll(SHARP_S, SHARP_S_SPELLED) : norm;
+
+/** The form of `text` that matching compares: normalize(), with ß spelled out as "ss". */
+export const fold = (text: string | null | undefined): string => foldSharpS(normalize(text));
+
+/**
+ * For each code unit of fold(text), the position in `text` it comes from; null
+ * when fold(text) is as long as `text`, so positions need no mapping.
+ */
+export const foldOrigins = (text: string | null | undefined): readonly number[] | null => {
+  if (!text || !HAS_SHARP_S.test(text)) return null;
+  const norm = normalize(text);
+  return Array.from({ length: norm.length }, (_, i) => (norm.charAt(i) === SHARP_S ? [i, i] : [i])).flat();
+};
+
+/** Positions in fold(text) mapped back to `text`, with `origins` from foldOrigins(text). */
+export const unfoldPositions = (positions: readonly number[], origins: readonly number[] | null): readonly number[] =>
+  origins ? [...new Set(positions.map((at) => origins[at] ?? at))] : positions;

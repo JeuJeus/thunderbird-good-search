@@ -250,3 +250,9 @@ test("restore refuses what is no valid snapshot, and leaves the index as it was"
   for (const snapshot of broken) assert.equal(index.restore(snapshot), false, JSON.stringify(snapshot));
   assert.deepEqual(docsOf(index, index.match({ value: "radon" })), ["a"]);
 });
+
+test("ß is spelled out as ss in the text", () => {
+  assert.deepEqual(tokenize("Grüße aus der Straße"), ["grusse", "aus", "der", "strasse"]);
+  const index = indexOf({ a: "Viele Grüße", b: "Viele Grüsse", c: "Gras" });
+  assert.deepEqual(docsOf(index, index.match({ value: "grusse" })), ["a", "b"]);
+});

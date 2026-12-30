@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { normalize, isWordChar } from "./normalize.ts";
+import { fold, foldOrigins, unfoldPositions, isWordChar } from "./normalize.ts";
 import { bodyWords, wildcardTester, WORD, type QueryWord, type WildWord } from "./body-index.ts";
 import type { Highlighted } from "./display.ts";
 
@@ -86,23 +86,25 @@ const wordsOf = (values: readonly string[]): readonly QueryWord[] => [
 ];
 
 /** Every position of `text` that a match of one of `values` covers, like snippet() marks them: for a whole text. */
-export const highlightAll = (
-  text: string,
-  values: readonly string[],
-  norm: string = normalize(text),
-): readonly number[] => markedIn(norm, wordsOf(values), 0, text.length);
+export const highlightAll = (text: string, values: readonly string[], norm: string = fold(text)): readonly number[] =>
+  unfoldPositions(markedIn(norm, wordsOf(values), 0, norm.length), foldOrigins(text));
+
+/** Where position `at` of fold(text) is in `text` (`origins` from foldOrigins(text)); `length` past its end. */
+const originOf = (at: number, origins: readonly number[] | null, length: number): number =>
+  origins ? (origins[at] ?? length) : at;
 
 /**
  * A piece of `text` around the first place where one of `values` (normalized
  * query terms) matches, with every match in it highlighted, like the body index
  * matches them: each word as a word prefix, words with `*` by pattern within a word.
- * `norm` is normalize(text), for callers that keep it.
+ * `norm` is fold(text), for callers that keep it. Matches are found in `norm`;
+ * where a ß makes it longer than `text`, positions are mapped back to `text`.
  */
 export const snippet = (
   text: string,
   values: readonly string[],
   width = 160,
-  norm: string = normalize(text),
+  norm: string = fold(text),
 ): Highlighted | null => {
   if (!text) return null;
   const words = wordsOf(values);
@@ -110,10 +112,13 @@ export const snippet = (
   if (first < 0) return null;
 
   const start = windowStart(norm, first);
-  const end = Math.min(text.length, start + width);
-  const prefix = start > 0 ? ELLIPSIS : "";
+  const end = Math.min(norm.length, start + width);
+  const origins = foldOrigins(text);
+  const from = originOf(start, origins, text.length);
+  const to = end < norm.length ? originOf(end, origins, text.length) : text.length;
+  const prefix = from > 0 ? ELLIPSIS : "";
   return {
-    text: prefix + text.slice(start, end) + (end < text.length ? ELLIPSIS : ""),
-    positions: markedIn(norm, words, start, end).map((i) => i - start + prefix.length),
+    text: prefix + text.slice(from, to) + (to < text.length ? ELLIPSIS : ""),
+    positions: unfoldPositions(markedIn(norm, words, start, end), origins).map((i) => i - from + prefix.length),
   };
 };

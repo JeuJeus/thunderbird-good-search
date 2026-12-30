@@ -31,7 +31,7 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 | `newer:30d` `older:6m`                  | age in days, weeks, months or years (`d` `w` `m` `y`)            |
 
 - Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.
-- Case and accents are ignored: `muller` finds `Müller`.
+- Case and accents are ignored: `muller` finds `Müller`, `strasse` finds `Straße`.
 - Free words need 3+ characters to be looked up in the message text.
 - Each result shows its account, marked with a color dot per account.
 - Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.

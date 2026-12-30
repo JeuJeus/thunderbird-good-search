@@ -47,3 +47,15 @@ test("highlightAll marks every match in the whole text, as snippets do", () => {
   };
   assert.deepEqual(marked, [...at("Radon"), ...at("radon", 20), ...at("reg", 20)]);
 });
+
+test("a match on ß spelled out as ss is marked on the original letters", () => {
+  const s = must(snippet("Viele Grüße aus München, und Grüsse an alle", ["grusse"]));
+  assert.equal(s.text, "Viele Grüße aus München, und Grüsse an alle");
+  assert.equal(marked(s), "GrüßeGrüsse");
+  const text = `${"lorem ipsum ".repeat(20)}Straße ${"dolor ".repeat(50)}`;
+  const cut = must(snippet(text, ["strasse"], 60));
+  assert.ok(cut.text.startsWith("…"));
+  assert.equal(marked(cut), "Straße");
+  const all = highlightAll("Maße und Masse", ["masse"]);
+  assert.equal(all.map((i) => "Maße und Masse".charAt(i)).join(""), "MaßeMasse");
+});
