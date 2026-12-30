@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Good Search: a magnifier over three lines of mail text. A fuzzy match lights single
+       letters (blue) scattered across words, as the popup highlights them. -->
+  <line x1="82" y1="82" x2="112" y2="112" stroke="#0a84ff" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="54" cy="54" r="39" fill="#1c2b4a" stroke="#0a84ff" stroke-width="10"/>
+  <g fill="#31446a">
+    <rect x="27" y="38" width="20" height="6" rx="2"/>
+    <rect x="51" y="38" width="12" height="6" rx="2"/>
+    <rect x="67" y="38" width="15" height="6" rx="2"/>
+    <rect x="23" y="51" width="13" height="6" rx="2"/>
+    <rect x="40" y="51" width="26" height="6" rx="2"/>
+    <rect x="70" y="51" width="15" height="6" rx="2"/>
+    <rect x="29" y="64" width="22" height="6" rx="2"/>
+    <rect x="55" y="64" width="17" height="6" rx="2"/>
+  </g>
+  <g fill="#7cb8ff">
+    <rect x="27" y="38" width="8" height="6" rx="2"/>
+    <rect x="52" y="51" width="8" height="6" rx="2"/>
+    <rect x="64" y="64" width="8" height="6" rx="2"/>
+  </g>
+</svg>

@@ -83,6 +83,7 @@ npm run dev            # keep build/ up to date while editing
 npm run lint:addon     # build, then check it as addons.thunderbird.net does
 npm run e2e            # build, then test it in a real Thunderbird 140 ESR (-- esr, -- latest: newest); Linux, needs xvfb
 npm run screenshot     # -> docs/screenshot-{light,dark}.png, from dummy mail (needs Chromium)
+npm run icons          # -> docs/icon-{32,64,128}.png, from src/icons/ (needs rsvg-convert)
 ```
 
 - Written in strict TypeScript; Node 26+ (current LTS) runs the tests directly, `tsc` compiles `src/` into `build/` (readable JavaScript, nothing bundled or minified).

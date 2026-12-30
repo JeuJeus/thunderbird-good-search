@@ -15,6 +15,7 @@
     "lint:addon": "npm run build && node scripts/lint-addon.ts",
     "dev": "node scripts/dev.ts",
     "screenshot": "./scripts/screenshot/take.sh",
+    "icons": "./scripts/icons.sh",
     "e2e": "npm run build && node scripts/e2e/run.ts"
   },
   "devDependencies": {
