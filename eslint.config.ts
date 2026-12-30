@@ -6,7 +6,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["build/", "dist/", ".screenshot/", "node_modules/"] },
+  { ignores: ["build/", "dist/", ".screenshot/", ".e2e/", "node_modules/"] },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
@@ -68,6 +68,9 @@ export default defineConfig(
       // screenshot's stand-in for Thunderbird installs `messenger` and a fixed clock.
       "test/fakes/**",
       "scripts/screenshot/mock.ts",
+      // The end-to-end test's protocol client (a byte buffer, pending answers) and its list of failed checks.
+      "scripts/e2e/marionette.ts",
+      "scripts/e2e/run.ts",
     ],
     rules: {
       "functional/no-let": "off",
@@ -109,5 +112,8 @@ export default defineConfig(
   },
   // The extension runs in Thunderbird: browser globals; the tests and scripts run in Node.
   { files: ["src/**/*.ts", "scripts/screenshot/**/*.ts"], languageOptions: { globals: globals.browser } },
-  { files: ["test/**/*.ts", "scripts/*.ts", "*.config.ts"], languageOptions: { globals: globals.node } },
+  {
+    files: ["test/**/*.ts", "scripts/*.ts", "scripts/e2e/**/*.ts", "*.config.ts"],
+    languageOptions: { globals: globals.node },
+  },
 );

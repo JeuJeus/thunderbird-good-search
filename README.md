@@ -81,6 +81,7 @@ npm run format         # apply Prettier
 npm run build          # -> build/ (compiled add-on) and dist/good-search-<version>.xpi
 npm run dev            # keep build/ up to date while editing
 npm run lint:addon     # build, then check it as addons.thunderbird.net does
+npm run e2e            # build, then test it in a real Thunderbird 140 ESR (-- latest: newest); Linux, needs xvfb
 npm run screenshot     # -> docs/screenshot-{light,dark}.png, from dummy mail (needs Chromium)
 ```
 

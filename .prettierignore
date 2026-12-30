@@ -5,3 +5,4 @@ LICENSE
 TODO.md
 build/
 .screenshot/
+.e2e/

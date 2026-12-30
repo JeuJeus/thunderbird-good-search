@@ -33,3 +33,41 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run lint:addon
+
+  # The built add-on in a real Thunderbird (scripts/e2e/run.ts): the oldest version
+  # the manifest allows, and the newest release. Thunderbird downloads are cached.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        thunderbird: [140.0esr, latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # A virtual display, and the libraries Thunderbird needs that the runner may lack.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgtk-3-0t64 libasound2t64 libdbus-glib-1-2
+      - name: Resolve the Thunderbird version
+        id: version
+        env:
+          REQUESTED: ${{ matrix.thunderbird }}
+        run: node scripts/e2e/version.ts "$REQUESTED" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .e2e/thunderbird-${{ steps.version.outputs.version }}
+          key: thunderbird-${{ steps.version.outputs.version }}-linux-x86_64
+      - run: npm run e2e -- "$VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: thunderbird-log-${{ steps.version.outputs.version }}
+          path: .e2e/thunderbird.log
