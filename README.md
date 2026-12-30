@@ -21,7 +21,7 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 | `to:` `t:`                              | recipients (To, Cc, Bcc)                                         |
 | `subject:` `s:`                         | subject                                                          |
 | `in:` `folder:`                         | account and folder path: `in:work/inbox`                         |
-| `body:` `b:`                            | message text only                                                |
+| `body:` `b:`                            | message text and attachment names only                           |
 | `tag:`                                  | tag name                                                         |
 | `inv*2025` `from:*@example.com` `*gard` | `*` for any text; in the message text within one word            |
 | `-word` `-from:noreply`                 | exclude                                                          |
@@ -32,7 +32,7 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 
 - Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.
 - Case and accents are ignored: `muller` finds `Müller`, `strasse` finds `Straße`.
-- Free words need 3+ characters to be looked up in the message text.
+- Free words need 3+ characters to be looked up in the message text. Attachment names count as message text: `contract.pdf`.
 - Each result shows its account, marked with a color dot per account.
 - Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.
 

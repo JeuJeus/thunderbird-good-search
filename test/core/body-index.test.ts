@@ -256,3 +256,24 @@ test("ß is spelled out as ss in the text", () => {
   const index = indexOf({ a: "Viele Grüße", b: "Viele Grüsse", c: "Gras" });
   assert.deepEqual(docsOf(index, index.match({ value: "grusse" })), ["a", "b"]);
 });
+
+test("the words of attachment names are found like words of the text", () => {
+  const index = createBodyIndex();
+  index.addAll([
+    ["a", tokenize("Here is the contract"), ["Contract_2026.pdf"]],
+    ["b", tokenize("No attachment here"), []],
+    ["c", tokenize("Photos"), ["Strand.jpg", "pdf-reader.txt"]],
+  ]);
+  assert.deepEqual(docsOf(index, index.match({ value: "pdf" })), ["a", "c"]);
+  assert.deepEqual(docsOf(index, index.match({ value: "contract.pdf" })), ["a"]);
+  assert.deepEqual(docsOf(index, index.match({ value: "strand jpg" })), ["c"]);
+  assert.deepEqual(docsOf(index, index.match({ value: "contract here" })), ["a"]);
+  // A word can be in both the text and an attachment name.
+  const both = createBodyIndex();
+  both.addAll([
+    ["a", tokenize("the contract"), ["contract.txt"]],
+    ["b", tokenize("contract"), ["scan.pdf"]],
+  ]);
+  assert.deepEqual(docsOf(both, both.match({ value: "contract" })), ["a", "b"]);
+  assert.deepEqual(docsOf(both, both.match({ value: "contract pdf" })), ["b"]);
+});

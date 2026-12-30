@@ -8,6 +8,8 @@
 // finds it too (see bodyWords).
 // It also knows which documents have attachments, for `has:attachment`:
 // texts stored before that was recorded count as unknown until read again.
+// The words of attachment names count as words of the text, so `contract.pdf`
+// finds the message it is attached to.
 //
 // It holds the words of every message (millions of postings) and changes as
 // texts are read, so it is built from arrays changed in place, not copied (see
@@ -41,6 +43,10 @@ export const tokenize = (text: string): readonly string[] => {
   }
   return [...seen];
 };
+
+/** The distinct words a document is indexed by: those of its text, and those of its attachments' names. */
+const documentWords = (words: readonly string[], attachments: readonly string[] | undefined): readonly string[] =>
+  attachments?.length ? [...new Set([...words, ...tokenize(attachments.join(" "))])] : words;
 
 /** The words of an already normalized query value, in order, repeats kept. */
 export const queryWords = (value: string): readonly string[] => [...value.matchAll(WORD)].map(([word]) => word);
@@ -146,7 +152,8 @@ export interface BodyIndex {
 
 /**
  * Bumped when the snapshot's layout or its words change: older snapshots are
- * then rebuilt from the stored words. 2: ß spelled out as "ss".
+ * then rebuilt from the stored words. 2: ß spelled out as "ss", and the words
+ * of attachment names added.
  */
 export const SNAPSHOT_FORMAT = 2;
 
@@ -464,14 +471,18 @@ export const createBodyIndex = ({
     return lists;
   };
 
-  /** Add one document: number it, and add it to the postings of each of its tokens. */
+  /**
+   * Add one document: number it, and add it to the postings of each of its tokens
+   * and of the words of its attachments' names.
+   */
   const addDocument = ([key, words, attachments]: IndexEntry): void => {
     forget(key);
     const doc = keys.length;
     keys.push(key);
     attached[doc] = attachments ? attachments.length > 0 : undefined;
     docs.set(key, doc);
-    for (const word of words) {
+    const indexed = documentWords(words, attachments);
+    for (const word of indexed) {
       const known = tokenIds.get(word);
       const id = known ?? tokens.length;
       if (known === undefined) {
@@ -482,7 +493,7 @@ export const createBodyIndex = ({
       if (added) added.push(doc);
       else tail[id] = [doc];
     }
-    tailSize += words.length;
+    tailSize += indexed.length;
   };
 
   return {
