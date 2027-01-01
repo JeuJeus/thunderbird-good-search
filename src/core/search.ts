@@ -424,6 +424,10 @@ const COMPARATORS: Readonly<Record<Sort, (a: Ranked, b: Ranked) => number>> = {
 
 const weightOf = (record: MessageRecord): number => (record.discarded ? DISCARDED_WEIGHT : 1);
 
+/** A record's ranking score from its match score: recent mail up, Trash and Junk down. */
+const scoreOf = ({ record }: PreparedEntry, match: number, now: number): number =>
+  (match + recencyBonus(record.date, now)) * weightOf(record);
+
 /** The kept records as results, with highlights and the phrases to check in their text. */
 const resultsOf = (kept: readonly Ranked[], query: Query): readonly SearchResult[] => {
   const phrases = new Set(
@@ -471,14 +475,14 @@ const rank = (
   const best: Probe = { entry: first, score: 0 };
   const count = prepared.length;
   const backward = walksBackward(prepared, sort);
+  // Only relevance ranks by score, so only it needs the best score a record can get to rule it out.
+  const byScore = sort === "relevance";
   for (let i = 0; i < count; i++) {
     const entry = prepared[backward ? count - 1 - i : i] ?? first;
     const doc = compiled.admit(entry);
     if (doc === REJECTED) continue;
-    const bonus = recencyBonus(entry.record.date, now);
-    const weight = weightOf(entry.record);
     best.entry = entry;
-    best.score = (compiled.bound + bonus) * weight;
+    best.score = byScore ? scoreOf(entry, compiled.bound, now) : NO_MATCH;
     if (!top.admits(best)) {
       if (compiled.matches(entry.text, doc)) matched.push(entry);
       continue;
@@ -486,7 +490,7 @@ const rank = (
     const score = compiled.score(entry.text, doc);
     if (score === NO_MATCH) continue;
     matched.push(entry);
-    top.offer({ entry, score: (score + bonus) * weight });
+    top.offer({ entry, score: scoreOf(entry, score, now) });
   }
   return matched;
 };
