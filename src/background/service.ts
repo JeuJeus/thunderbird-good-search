@@ -89,6 +89,8 @@ export interface IndexServiceOptions {
   /** The record with what headers lack added (the account name); call relabel() when that changes. */
   readonly label?: (record: MessageRecord) => MessageRecord;
   readonly log?: Log;
+  /** Where the time a crawl took is reported. */
+  readonly info?: Log;
 }
 
 interface ServiceState {
@@ -107,6 +109,7 @@ export const createIndexService = ({
   includes = () => true,
   label = (record) => record,
   log = console.warn,
+  info = console.info,
 }: IndexServiceOptions): IndexService => {
   const serially = createQueue();
   const changes = createEmitter<HeaderStatus>();
@@ -167,6 +170,8 @@ export const createIndexService = ({
     // A full crawl drops only what was indexed before it began: mail that events
     // add meanwhile, to a folder already crawled, is not in `seen` but is current.
     const before = full ? index.idsExcept(new Set()) : [];
+    const started = Date.now();
+    const listed = cell(0);
     if (full) {
       change({ doneFolders: new Set() });
       await serially(() => store.setMeta(DONE_FOLDERS, []));
@@ -179,7 +184,10 @@ export const createIndexService = ({
         seen.update((pages) => [...pages, records.map((record) => record.id)]);
         await upsert(records);
       },
-      onFolderDone: markFolderDone,
+      onFolderDone: async (folderId) => {
+        listed.update((count) => count + 1);
+        await markFolderDone(folderId);
+      },
       onProgress: (progress) => {
         change({ progress });
         notify();
@@ -189,6 +197,10 @@ export const createIndexService = ({
         log(`[good-search] could not index folder ${folderId}:`, error);
       },
     });
+    if (listed.get()) {
+      const messages = seen.get().reduce((sum, page) => sum + page.length, 0);
+      info(`[good-search] listed ${messages} messages in ${listed.get()} folders in ${Date.now() - started} ms`);
+    }
     if (!full) return;
     const crawled = new Set(seen.get().flat());
     const vanished = (id: number): boolean => {

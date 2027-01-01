@@ -25,7 +25,7 @@ const setup = <S extends Store = FakeStore>({
   readonly session?: SessionMarker;
 } = {}) => {
   const api = fakeApi({ folders: [inbox, work], messages });
-  const service = createIndexService({ api, store, session, log: noLog });
+  const service = createIndexService({ api, store, session, log: noLog, info: noLog });
   service.register();
   return { api, store, service };
 };
@@ -115,7 +115,13 @@ test("a full resync keeps mail that arrives meanwhile and folders that fail to l
       },
     },
   };
-  const service = createIndexService({ api: wrapped, store: fakeStore(), session: fakeSession(), log: noLog });
+  const service = createIndexService({
+    api: wrapped,
+    store: fakeStore(),
+    session: fakeSession(),
+    log: noLog,
+    info: noLog,
+  });
   service.register();
   await service.start();
   await service.idle();
@@ -134,7 +140,7 @@ const withSubfolder = async () => {
     messages: { INBOX: [header(1, inbox)], Work: [header(3, work)], Lists: [header(4, lists)] },
   });
   const store = fakeStore();
-  const service = createIndexService({ api, store, session: fakeSession(), log: noLog });
+  const service = createIndexService({ api, store, session: fakeSession(), log: noLog, info: noLog });
   service.register();
   await service.start();
   await service.idle();
@@ -223,6 +229,7 @@ test("excluded folders are neither crawled nor fed by live events", async () => 
     session: fakeSession(),
     includes: (r) => !excluded.get().has(r.folder),
     log: noLog,
+    info: noLog,
   });
   service.register();
   await service.start();
@@ -246,6 +253,7 @@ test("a message moved, with its id, into an excluded folder leaves the index", a
     session: fakeSession(),
     includes: (r) => r.folder !== "Work",
     log: noLog,
+    info: noLog,
   });
   service.register();
   await service.start();
@@ -264,6 +272,7 @@ test("label adds to every record, and relabel applies a change to all of them", 
     session: fakeSession(),
     label: (r) => ({ ...r, account: names.get()[r.accountId ?? ""] ?? "" }),
     log: noLog,
+    info: noLog,
   });
   service.register();
   await service.start();
@@ -292,6 +301,7 @@ test("relabel leaves records whose labels did not change alone", async () => {
     session: fakeSession(),
     label: (r) => ({ ...r, account: names.get()[r.folder] ?? "" }),
     log: noLog,
+    info: noLog,
   });
   await service.start();
   await service.idle();
