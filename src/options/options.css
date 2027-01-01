@@ -139,3 +139,8 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 3px;
 }
+
+.links {
+  display: flex;
+  gap: 16px;
+}

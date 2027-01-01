@@ -17,6 +17,7 @@
 import { cpSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
+  ABOUT,
   ADDON_ID,
   DIAGNOSTICS,
   HELPERS,
@@ -38,6 +39,12 @@ const root = join(import.meta.dirname, "..", "..");
 const work = process.env["E2E_DIR"] ?? join(root, ".e2e");
 const port = Number(process.env["E2E_PORT"] ?? "2829");
 const version = process.argv[2] ?? "140.0esr";
+interface About {
+  readonly opened: boolean;
+  readonly links: number;
+}
+/** The links in the About section of the settings page: source code, issues, listing. */
+const ABOUT_LINKS = 3;
 const now = Date.now();
 const log = join(work, "thunderbird.log");
 
@@ -192,6 +199,8 @@ const firstStart = async (tb: Marionette): Promise<void> => {
     opened.status,
   );
   await searchChecks(tb);
+  const about = await step<About>(tb, ABOUT);
+  check("About in the footer opens the settings, with their links", about.opened && about.links === ABOUT_LINKS, about);
   const { log: logged } = await step<{ readonly log: readonly string[] }>(tb, DIAGNOSTICS);
   const read = logged.map((line) => Number(/read (\d+) texts/.exec(line)?.[1] ?? 0)).reduce((a, b) => a + b, 0);
   check(`reads the text of all ${MAIL.length} messages`, read === MAIL.length, logged);

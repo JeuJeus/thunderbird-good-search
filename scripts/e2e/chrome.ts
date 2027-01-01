@@ -219,5 +219,24 @@ if (addons) tabmail.closeTab(addons);
 return { loaded: Boolean(browser) };
 `;
 
+/**
+ * Click About in the popup's footer: the settings page opens. In this first session
+ * (add-on in the main process) the settings page gets no messenger API, so whether it
+ * scrolls to About and shows the version can't be seen here; the later session checks
+ * that it loads without script errors.
+ */
+export const ABOUT = String.raw`
+if (!(await openPopup())) return { opened: false };
+const link = await until(() => popupDoc()?.getElementById("about"), 10000);
+if (!link) return { opened: false };
+link.click();
+const browser = await until(() => findBrowser("/options/options.html"), 15000);
+const links = browser?.contentDocument?.querySelectorAll("#links a").length ?? 0;
+const tabmail = mainWin().gTabmail;
+const addons = tabmail.tabInfo.find((tab) => tab.browser?.currentURI?.spec === "about:addons");
+if (addons) tabmail.closeTab(addons);
+return { opened: Boolean(browser), links };
+`;
+
 /** Script errors from the add-on's pages so far, and what it logged. */
 export const DIAGNOSTICS = "await sleep(500); return { errors: addonErrors(), log: addonLog() };";

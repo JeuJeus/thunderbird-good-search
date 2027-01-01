@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { cell } from "../core/cell.ts";
-import { SETTINGS_KEY, isOpenMode, normalizeSettings, sameExclusions, type Settings } from "../core/settings.ts";
+import {
+  SETTINGS_KEY,
+  SHOW_ABOUT_KEY,
+  isOpenMode,
+  normalizeSettings,
+  sameExclusions,
+  type Settings,
+} from "../core/settings.ts";
 import { messengerApi, type MailAccount } from "../thunderbird.ts";
 import { byId, el, setChecked, setHidden, setText } from "../ui/dom.ts";
 import { rowsOf, toggled, visibleRows, exclusionsInside, accountTypeOf, type Row, type Switch } from "./rows.ts";
@@ -126,7 +133,16 @@ const showOpenMode = (): void => {
   });
 };
 
+/** Scroll to About if the popup's About link asked for it, and take the request back. */
+const showAboutIfAsked = async (): Promise<void> => {
+  const session = api.storage.session;
+  if (!session || !(await session.get(SHOW_ABOUT_KEY))[SHOW_ABOUT_KEY]) return;
+  await session.set({ [SHOW_ABOUT_KEY]: false });
+  byId("about", HTMLElement).scrollIntoView();
+};
+
 api.storage.onChanged.addListener((changes, area) => {
+  if (area === "session" && changes[SHOW_ABOUT_KEY]?.newValue) void showAboutIfAsked();
   const changed = changes[SETTINGS_KEY];
   if (area !== "local" || !changed) return;
   change({ settings: normalizeSettings(changed.newValue) });
@@ -161,7 +177,24 @@ if (openShortcutSettings) {
 api.commands.onChanged?.addListener(showShortcut);
 void showShortcut();
 
+// --- about: version and links ----------------------------------------------
+
+setText(byId("version", HTMLElement), api.runtime.getManifest().version);
+
+// Web links go to the default browser, not a Thunderbird tab; without the API the link opens as usual.
+const { openDefaultBrowser } = api.windows;
+if (openDefaultBrowser) {
+  document.addEventListener("click", (event) => {
+    const link = event.target instanceof Element ? event.target.closest("a[href^='https:']") : null;
+    const url = link?.getAttribute("href");
+    if (!url) return;
+    event.preventDefault();
+    void openDefaultBrowser(url);
+  });
+}
+
 const [stored, accounts] = await Promise.all([api.storage.local.get(SETTINGS_KEY), api.accounts.list(true)]);
 change({ settings: normalizeSettings(stored[SETTINGS_KEY]), accounts });
 render();
 showOpenMode();
+void showAboutIfAsked();

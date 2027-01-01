@@ -176,6 +176,8 @@ export interface Messenger {
     readonly getLastFocused: (filter: { readonly windowTypes: readonly string[] }) => Promise<WindowInfo>;
     readonly onRemoved: Listenable<(windowId: number) => void | Promise<void>>;
     readonly onFocusChanged: Listenable<(windowId: number) => void | Promise<void>>;
+    /** Opens a web link in the system's default browser. */
+    readonly openDefaultBrowser?: (url: string) => Promise<void>;
   };
   readonly action: {
     readonly setIcon: (details: { readonly path?: string; readonly imageData?: ImageDataSet }) => Promise<void>;
@@ -191,6 +193,7 @@ export interface Messenger {
   readonly runtime: {
     readonly id: string;
     readonly getURL: (path: string) => string;
+    readonly getManifest: () => { readonly version: string };
     readonly connect: (info: { readonly name: string }) => Port;
     readonly sendMessage: (message: unknown) => Promise<unknown>;
     readonly openOptionsPage: () => Promise<void>;

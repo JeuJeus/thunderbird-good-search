@@ -237,7 +237,8 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 3px;
 }
-#settings {
+#settings,
+#about {
   color: inherit;
   margin-left: 8px;
 }

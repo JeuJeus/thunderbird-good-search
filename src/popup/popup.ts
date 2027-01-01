@@ -14,7 +14,7 @@ import {
   type Highlighted,
 } from "../core/display.ts";
 import { TAG_SEPARATOR, type MessageRecord } from "../core/record.ts";
-import { SETTINGS_KEY, normalizeSettings, resolveOpenMode, type OpenMode } from "../core/settings.ts";
+import { SETTINGS_KEY, SHOW_ABOUT_KEY, normalizeSettings, resolveOpenMode, type OpenMode } from "../core/settings.ts";
 import type { Suggestion } from "../core/suggest.ts";
 import type { BackgroundMessage, PopupMessage, ResultItem, Status } from "../protocol.ts";
 import { messengerApi } from "../thunderbird.ts";
@@ -490,6 +490,13 @@ setInterval(() => {
 byId("settings", HTMLAnchorElement).addEventListener("click", (event) => {
   event.preventDefault();
   void api.runtime.openOptionsPage().then(close);
+});
+// openOptionsPage cannot jump to a section, so the settings page is asked to through storage.session.
+byId("about", HTMLAnchorElement).addEventListener("click", (event) => {
+  event.preventDefault();
+  void Promise.resolve(api.storage.session?.set({ [SHOW_ABOUT_KEY]: true }))
+    .then(() => api.runtime.openOptionsPage())
+    .then(close);
 });
 
 input.addEventListener("input", () => {
