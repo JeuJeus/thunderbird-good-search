@@ -14,7 +14,14 @@ import {
   type Highlighted,
 } from "../core/display.ts";
 import { TAG_SEPARATOR, type MessageRecord } from "../core/record.ts";
-import { SETTINGS_KEY, SHOW_ABOUT_KEY, normalizeSettings, resolveOpenMode, type OpenMode } from "../core/settings.ts";
+import {
+  SETTINGS_KEY,
+  SHOW_SECTION_KEY,
+  normalizeSettings,
+  resolveOpenMode,
+  type OpenMode,
+  type Section,
+} from "../core/settings.ts";
 import type { Suggestion } from "../core/suggest.ts";
 import type { BackgroundMessage, PopupMessage, ResultItem, Status } from "../protocol.ts";
 import { messengerApi } from "../thunderbird.ts";
@@ -497,12 +504,16 @@ byId("feedback", HTMLAnchorElement).addEventListener("click", (event) => {
   void openFeedbackMail(api).then(close);
 });
 // openOptionsPage cannot jump to a section, so the settings page is asked to through storage.session.
-byId("about", HTMLAnchorElement).addEventListener("click", (event) => {
-  event.preventDefault();
-  void Promise.resolve(api.storage.session?.set({ [SHOW_ABOUT_KEY]: true }))
-    .then(() => api.runtime.openOptionsPage())
-    .then(close);
-});
+const sectionLink = (section: Section): void => {
+  byId(section, HTMLAnchorElement).addEventListener("click", (event) => {
+    event.preventDefault();
+    void Promise.resolve(api.storage.session?.set({ [SHOW_SECTION_KEY]: section }))
+      .then(() => api.runtime.openOptionsPage())
+      .then(close);
+  });
+};
+sectionLink("help");
+sectionLink("about");
 
 input.addEventListener("input", () => {
   searchTyped();

@@ -44,6 +44,123 @@
       <tbody id="rows"></tbody>
     </table>
     <p id="status" class="hint" role="status"></p>
+    <!-- Keep in step with the README's Usage tables. -->
+    <h2 id="help">How to search</h2>
+    <p class="hint">Words and filters combine: <code>from:anna invoice after:2025-01 -draft</code>.</p>
+    <table class="help">
+      <thead>
+        <tr>
+          <th>Query</th>
+          <th>Finds</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>inv mar</code></td>
+          <td>each word fuzzily in the headers, or as a word start in the text</td>
+        </tr>
+        <tr>
+          <td><code>"project x"</code></td>
+          <td>exact phrase</td>
+        </tr>
+        <tr>
+          <td><code>from:</code> <code>f:</code></td>
+          <td>sender</td>
+        </tr>
+        <tr>
+          <td><code>to:</code> <code>t:</code></td>
+          <td>recipients (To, Cc, Bcc)</td>
+        </tr>
+        <tr>
+          <td><code>subject:</code> <code>s:</code></td>
+          <td>subject</td>
+        </tr>
+        <tr>
+          <td><code>in:</code> <code>folder:</code></td>
+          <td>account and folder path: <code>in:work/inbox</code></td>
+        </tr>
+        <tr>
+          <td><code>body:</code> <code>b:</code></td>
+          <td>message text and attachment names only</td>
+        </tr>
+        <tr>
+          <td><code>tag:</code></td>
+          <td>tag name</td>
+        </tr>
+        <tr>
+          <td><code>inv*2025</code> <code>from:*@example.com</code> <code>*gard</code></td>
+          <td><code>*</code> for any text; in the message text within one word</td>
+        </tr>
+        <tr>
+          <td><code>-word</code> <code>-from:noreply</code></td>
+          <td>exclude</td>
+        </tr>
+        <tr>
+          <td><code>is:unread</code> <code>is:read</code> <code>is:flagged</code></td>
+          <td>message state (<code>is:starred</code> = <code>is:flagged</code>)</td>
+        </tr>
+        <tr>
+          <td><code>has:attachment</code></td>
+          <td>has a file attached (known once its text is read)</td>
+        </tr>
+        <tr>
+          <td><code>after:2025-01</code> <code>before:2025-03-15</code></td>
+          <td>date, local time: from that year, month or day on, or before it</td>
+        </tr>
+        <tr>
+          <td><code>newer:30d</code> <code>older:6m</code></td>
+          <td>age in days, weeks, months or years (<code>d</code> <code>w</code> <code>m</code> <code>y</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+    <ul class="hint">
+      <li>Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.</li>
+      <li>Case and accents are ignored: <code>muller</code> finds <code>Müller</code>.</li>
+      <li>Free words need 3+ characters to be looked up in the message text.</li>
+      <li>An empty query lists the newest mail.</li>
+    </ul>
+    <table class="help">
+      <thead>
+        <tr>
+          <th>Key</th>
+          <th>Does</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Ctrl+N/P</kbd> <kbd>Ctrl+J/K</kbd> <kbd>PgUp/PgDn</kbd></td>
+          <td>move</td>
+        </tr>
+        <tr>
+          <td><kbd>Enter</kbd> / click</td>
+          <td>show in its folder, or open as set above</td>
+        </tr>
+        <tr>
+          <td><kbd>Shift+Enter</kbd> / middle-click</td>
+          <td>open in a tab</td>
+        </tr>
+        <tr>
+          <td><kbd>Ctrl+Enter</kbd></td>
+          <td>open in a window</td>
+        </tr>
+        <tr>
+          <td>hold <kbd>Ctrl</kbd></td>
+          <td>preview the highlighted message's stored text</td>
+        </tr>
+        <tr>
+          <td><kbd>Tab</kbd> / click a suggestion</td>
+          <td>complete</td>
+        </tr>
+        <tr>
+          <td><kbd>Alt+↑</kbd> <kbd>Alt+↓</kbd></td>
+          <td>choose a suggestion</td>
+        </tr>
+        <tr>
+          <td><kbd>Esc</kbd> / click outside</td>
+          <td>close</td>
+        </tr>
+      </tbody>
+    </table>
     <h2 id="about">About</h2>
     <p><strong>Good Search</strong> <span id="version"></span></p>
     <p class="hint">

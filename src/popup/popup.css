@@ -237,9 +237,11 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 3px;
 }
-#settings,
-#feedback,
-#about {
+/* The footer's links, set apart from the key hints. */
+.links {
+  margin-left: 20px;
+}
+.links a {
   color: inherit;
   margin-left: 8px;
 }

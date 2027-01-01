@@ -3,10 +3,11 @@
 import { cell } from "../core/cell.ts";
 import {
   SETTINGS_KEY,
-  SHOW_ABOUT_KEY,
+  SHOW_SECTION_KEY,
   isOpenMode,
   normalizeSettings,
   sameExclusions,
+  type Section,
   type Settings,
 } from "../core/settings.ts";
 import { messengerApi, type MailAccount } from "../thunderbird.ts";
@@ -134,16 +135,21 @@ const showOpenMode = (): void => {
   });
 };
 
-/** Scroll to About if the popup's About link asked for it, and take the request back. */
-const showAboutIfAsked = async (): Promise<void> => {
+const SECTIONS: readonly Section[] = ["help", "about"];
+const isSection = (value: unknown): value is Section => SECTIONS.some((section) => section === value);
+
+/** Scroll to the section the popup's Help or About link asked for, and take the request back. */
+const showSectionIfAsked = async (): Promise<void> => {
   const session = api.storage.session;
-  if (!session || !(await session.get(SHOW_ABOUT_KEY))[SHOW_ABOUT_KEY]) return;
-  await session.set({ [SHOW_ABOUT_KEY]: false });
-  byId("about", HTMLElement).scrollIntoView();
+  if (!session) return;
+  const section = (await session.get(SHOW_SECTION_KEY))[SHOW_SECTION_KEY];
+  if (!isSection(section)) return;
+  await session.set({ [SHOW_SECTION_KEY]: null });
+  byId(section, HTMLElement).scrollIntoView();
 };
 
 api.storage.onChanged.addListener((changes, area) => {
-  if (area === "session" && changes[SHOW_ABOUT_KEY]?.newValue) void showAboutIfAsked();
+  if (area === "session" && changes[SHOW_SECTION_KEY]?.newValue) void showSectionIfAsked();
   const changed = changes[SETTINGS_KEY];
   if (area !== "local" || !changed) return;
   change({ settings: normalizeSettings(changed.newValue) });
@@ -202,4 +208,4 @@ const [stored, accounts] = await Promise.all([api.storage.local.get(SETTINGS_KEY
 change({ settings: normalizeSettings(stored[SETTINGS_KEY]), accounts });
 render();
 showOpenMode();
-void showAboutIfAsked();
+void showSectionIfAsked();

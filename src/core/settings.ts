@@ -9,8 +9,12 @@
 import { folderPath, type Place } from "./record.ts";
 
 export const SETTINGS_KEY = "settings";
-/** Set in storage.session by the popup's About link: the settings page shows its About section, then clears it. */
-export const SHOW_ABOUT_KEY = "showAbout";
+/**
+ * Set in storage.session by the popup's Help and About links to the id of a settings page section:
+ * the settings page scrolls to it, then clears it.
+ */
+export const SHOW_SECTION_KEY = "showSection";
+export type Section = "help" | "about";
 
 export type Scope = "search" | "text";
 
