@@ -28,3 +28,13 @@ test("items() returns a copy", () => {
   assert.notEqual(top.items(), top.items());
   assert.deepEqual(top.items(), [1]);
 });
+
+test("admits says whether an item would be kept, as offer decides", () => {
+  const top = createTopK(2, desc);
+  assert.equal(top.admits(1), true);
+  [5, 3].forEach(top.offer);
+  assert.equal(top.admits(4), true);
+  assert.equal(top.admits(3), false);
+  assert.equal(top.admits(2), false);
+  assert.equal(createTopK(0, desc).admits(9), false);
+});

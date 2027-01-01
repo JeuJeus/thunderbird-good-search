@@ -17,7 +17,7 @@ import {
   NO_MATCH,
   type Match,
 } from "./fuzzy.ts";
-import { createTopK } from "./top-k.ts";
+import { createTopK, type TopK } from "./top-k.ts";
 import { placeOf, tagTextOf, type MessageRecord } from "./record.ts";
 import { recency } from "./time.ts";
 import { inDateRange, literalLength, searchesText, type HeaderField, type Query, type Term } from "./query.ts";
@@ -402,6 +402,12 @@ interface Ranked {
   readonly score: number;
 }
 
+/** A Ranked filled in per record, to ask the top-k without allocating. */
+interface Probe {
+  entry: PreparedEntry;
+  score: number;
+}
+
 const byScoreThenDate = (a: Ranked, b: Ranked): number =>
   b.score - a.score || b.entry.record.date - a.entry.record.date;
 
@@ -416,38 +422,7 @@ const COMPARATORS: Readonly<Record<Sort, (a: Ranked, b: Ranked) => number>> = {
   oldest: byDate,
 };
 
-const comparatorOf = (sort: Sort = DEFAULT_SORT): ((a: Ranked, b: Ranked) => number) => COMPARATORS[sort];
-
 const weightOf = (record: MessageRecord): number => (record.discarded ? DISCARDED_WEIGHT : 1);
-
-/**
- * Whether a record whose score is at most `best` cannot enter the results:
- * `limit` are kept (there is a `bar`) and it would rank below the last of them.
- * Such a record is only counted, not scored. Equal scores may still enter, by date.
- */
-const cannotRank = (bar: Ranked | undefined, best: number): boolean => bar !== undefined && best < bar.score;
-
-/**
- * Whether a record cannot enter the results of a sort by date:
- * `limit` are kept and it would not rank before the last of them. Only counted, not scored.
- */
-const cannotEnter = (
-  bar: Ranked | undefined,
-  entry: PreparedEntry,
-  compare: (a: Ranked, b: Ranked) => number,
-): boolean => bar !== undefined && compare({ entry, score: NO_MATCH }, bar) >= 0;
-
-/**
- * Whether a record, scoring at most `best`, can be left unscored for `sort`:
- * by relevance its score bound tells, by date its date.
- */
-const skipperOf = (
-  sort: Sort = DEFAULT_SORT,
-  compare: (a: Ranked, b: Ranked) => number,
-): ((bar: Ranked | undefined, entry: PreparedEntry, best: number) => boolean) =>
-  sort === "relevance"
-    ? (bar, _entry, best) => cannotRank(bar, best)
-    : (bar, entry) => cannotEnter(bar, entry, compare);
 
 /** The kept records as results, with highlights and the phrases to check in their text. */
 const resultsOf = (kept: readonly Ranked[], query: Query): readonly SearchResult[] => {
@@ -465,23 +440,29 @@ const resultsOf = (kept: readonly Ranked[], query: Query): readonly SearchResult
   });
 };
 
-/** Search prepared records. `body` is an optional body index (core/body-index.ts) to look words up in the message text too. */
-export const search = (
+/**
+ * Score the records that match and offer them to `top`: all that match, in
+ * `matched`. A record that cannot rank even with its best possible score is
+ * only matched, not scored.
+ */
+const rank = (
   prepared: readonly PreparedEntry[],
-  query: Query,
-  { now = Date.now(), limit = 50, body = null, sort }: SearchOptions = {},
-): SearchOutcome => {
-  const compiled = compileQuery(query, body);
-  const compare = comparatorOf(sort);
-  const skips = skipperOf(sort, compare);
-  const top = createTopK(limit, compare);
+  compiled: CompiledQuery,
+  top: TopK<Ranked>,
+  now: number,
+): readonly PreparedEntry[] => {
   const matched: PreparedEntry[] = [];
+  const first = prepared[0];
+  if (!first) return matched;
+  const best: Probe = { entry: first, score: 0 };
   for (const entry of prepared) {
     const doc = compiled.admit(entry);
     if (doc === REJECTED) continue;
     const bonus = recencyBonus(entry.record.date, now);
     const weight = weightOf(entry.record);
-    if (skips(top.bar(), entry, (compiled.bound + bonus) * weight)) {
+    best.entry = entry;
+    best.score = (compiled.bound + bonus) * weight;
+    if (!top.admits(best)) {
       if (compiled.matches(entry.text, doc)) matched.push(entry);
       continue;
     }
@@ -490,5 +471,16 @@ export const search = (
     matched.push(entry);
     top.offer({ entry, score: (score + bonus) * weight });
   }
+  return matched;
+};
+
+/** Search prepared records. `body` is an optional body index (core/body-index.ts) to look words up in the message text too. */
+export const search = (
+  prepared: readonly PreparedEntry[],
+  query: Query,
+  { now = Date.now(), limit = 50, body = null, sort = DEFAULT_SORT }: SearchOptions = {},
+): SearchOutcome => {
+  const top = createTopK(limit, COMPARATORS[sort]);
+  const matched = rank(prepared, compileQuery(query, body), top, now);
   return { total: matched.length, matched, results: resultsOf(top.items(), query) };
 };

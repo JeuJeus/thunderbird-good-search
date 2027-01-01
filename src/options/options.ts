@@ -7,7 +7,7 @@ import {
   isOpenMode,
   normalizeSettings,
   sameExclusions,
-  type Section,
+  isSection,
   type Settings,
 } from "../core/settings.ts";
 import { messengerApi, type MailAccount } from "../thunderbird.ts";
@@ -134,9 +134,6 @@ const showOpenMode = (): void => {
     setChecked(radio, radio.value === state.get().settings.openMode);
   });
 };
-
-const SECTIONS: readonly Section[] = ["help", "about"];
-const isSection = (value: unknown): value is Section => SECTIONS.some((section) => section === value);
 
 /** Scroll to the section the popup's Help or About link asked for, and take the request back. */
 const showSectionIfAsked = async (): Promise<void> => {

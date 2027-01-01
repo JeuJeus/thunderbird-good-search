@@ -14,7 +14,10 @@ export const SETTINGS_KEY = "settings";
  * the settings page scrolls to it, then clears it.
  */
 export const SHOW_SECTION_KEY = "showSection";
-export type Section = "help" | "about";
+export const SECTIONS = ["help", "about"] as const;
+export type Section = (typeof SECTIONS)[number];
+
+export const isSection = (value: unknown): value is Section => (SECTIONS as readonly unknown[]).includes(value);
 
 export type Scope = "search" | "text";
 

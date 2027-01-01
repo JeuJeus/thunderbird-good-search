@@ -20,9 +20,10 @@ import {
   normalizeSettings,
   resolveOpenMode,
   type OpenMode,
+  SECTIONS,
   type Section,
 } from "../core/settings.ts";
-import { SORT_KEY, DEFAULT_SORT, isSort, nextSort, normalizeSort, type Sort } from "../core/sort.ts";
+import { SORT_KEY, isSort, nextSort, normalizeSort, type Sort } from "../core/sort.ts";
 import type { Suggestion } from "../core/suggest.ts";
 import type { BackgroundMessage, PopupMessage, ResultItem, Status } from "../protocol.ts";
 import { messengerApi } from "../thunderbird.ts";
@@ -74,7 +75,7 @@ interface PopupState {
   readonly tagColors: ReadonlyMap<string, string>;
   /** Where Enter and a click open a result (settings). */
   readonly openMode: OpenMode;
-  /** The order of the results, remembered in localStorage (read synchronously, for the first search). */
+  /** The order of the results: the one chosen last time, from localStorage (read synchronously, for the first search). */
   readonly sort: Sort;
 }
 
@@ -101,7 +102,7 @@ const state = cell<PopupState>({
   colors: new Map(),
   tagColors: new Map(),
   openMode: "folder",
-  sort: DEFAULT_SORT,
+  sort: normalizeSort(localStorage.getItem(SORT_KEY)),
 });
 const change = (changes: Partial<PopupState>): void => {
   state.update((current) => ({ ...current, ...changes }));
@@ -408,9 +409,6 @@ const showSort = (): void => {
   setSelected(sortMenu, state.get().sort);
 };
 
-/** The sort chosen last time, or the default. */
-const storedSort = (): Sort => normalizeSort(localStorage.getItem(SORT_KEY));
-
 /** Sort the results another way, remember it, and search again. */
 const changeSort = (sort: Sort): void => {
   change({ sort });
@@ -541,8 +539,7 @@ const sectionLink = (section: Section): void => {
       .then(close);
   });
 };
-sectionLink("help");
-sectionLink("about");
+SECTIONS.forEach(sectionLink);
 
 input.addEventListener("input", () => {
   searchTyped();
@@ -615,7 +612,6 @@ void Promise.all([
 });
 
 // Start where the user left off, with the old query selected so typing replaces it, in the order last chosen.
-change({ sort: storedSort() });
 showSort();
 setInputText(input, localStorage.getItem(LAST_QUERY) ?? "", "select");
 input.focus();

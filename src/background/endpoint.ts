@@ -58,10 +58,14 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+export interface SearchRequest {
+  readonly query: string;
+  readonly limit: number;
+  readonly sort: Sort;
+}
+
 /** The query, result limit and sort of a search request, with malformed or out-of-range values replaced. */
-export const searchRequest = (
-  message: Readonly<Record<string, unknown>>,
-): { readonly query: string; readonly limit: number; readonly sort: Sort } => {
+export const searchRequest = (message: Readonly<Record<string, unknown>>): SearchRequest => {
   const { query, limit, sort } = message;
   return {
     query: typeof query === "string" ? query.slice(0, MAX_QUERY_LENGTH) : "",
@@ -199,10 +203,7 @@ export const createSearchEndpoint = ({
   // Build it before the first request, once the index is loaded.
   void ready.then(() => setTimeout(vocabulary));
   /** One search request: the results, with their phrases checked if there is a text index. */
-  const searchOnce = (
-    session: SearchSession,
-    { query, limit, sort }: ReturnType<typeof searchRequest>,
-  ): Promise<CheckedOutcome> => {
+  const searchOnce = (session: SearchSession, { query, limit, sort }: SearchRequest): Promise<CheckedOutcome> => {
     const snapshot = service.index.snapshot();
     const body = bodies?.index ?? null;
     const run = (fetch: number): SearchOutcome => session.search(snapshot, query, { limit: fetch, body, sort });
@@ -261,7 +262,6 @@ export const createSearchEndpoint = ({
       const answerSearch = async (message: Readonly<Record<string, unknown>>): Promise<void> => {
         await ready;
         const request = searchRequest(message);
-        const { query } = request;
         const { total, results, approximate } = await searchOnce(session, request);
         const snippets = bodies
           ? await bodies.snippets(results).catch(() => new Map<number, Highlighted>())
@@ -269,7 +269,7 @@ export const createSearchEndpoint = ({
         post({
           type: "results",
           seq: seqOf(message),
-          query,
+          query: request.query,
           total,
           ...(approximate ? { approximate } : {}),
           results: results.map(({ record, highlights }) => {

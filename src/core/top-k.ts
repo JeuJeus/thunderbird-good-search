@@ -4,8 +4,11 @@ export interface TopK<T> {
   readonly offer: (item: T) => void;
   /** The kept items, best first. */
   readonly items: () => readonly T[];
-  /** The item an offer must beat once `limit` are kept; undefined until then. */
-  readonly bar: () => T | undefined;
+  /**
+   * Whether `item` would be kept if offered now. Given an item that ranks at
+   * least as well as a candidate can, false means the candidate need not be made.
+   */
+  readonly admits: (item: T) => boolean;
 }
 
 /**
@@ -29,13 +32,17 @@ export const createTopK = <T>(limit: number, compare: (a: T, b: T) => number): T
     return lo;
   };
 
-  const offer = (item: T): void => {
-    if (limit <= 0) return;
+  const admits = (item: T): boolean => {
+    if (limit <= 0) return false;
     const last = kept.at(-1);
-    if (kept.length === limit && last !== undefined && compare(item, last) >= 0) return;
+    return kept.length < limit || last === undefined || compare(item, last) < 0;
+  };
+
+  const offer = (item: T): void => {
+    if (!admits(item)) return;
     kept.splice(insertionIndex(item), 0, item);
     if (kept.length > limit) kept.pop();
   };
 
-  return { offer, items: () => [...kept], bar: () => (kept.length === limit ? kept.at(-1) : undefined) };
+  return { offer, items: () => [...kept], admits };
 };
