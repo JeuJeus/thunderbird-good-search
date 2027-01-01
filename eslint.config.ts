@@ -110,6 +110,28 @@ export default defineConfig(
       ],
     },
   },
+  // The end-to-end steps run in Thunderbird's chrome scope (scripts/e2e/chrome/): its
+  // XPCOM and window internals have no types, the waits are tuned by hand against a real
+  // Thunderbird, and they set what Thunderbird reads (a compose window's flags). Only
+  // names, syntax and the test's own code are checked there.
+  {
+    files: ["scripts/e2e/chrome/**/*.ts"],
+    languageOptions: { globals: globals.browser },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+      "@typescript-eslint/explicit-module-boundary-types": "off",
+      "@typescript-eslint/no-unsafe-argument": "off",
+      "@typescript-eslint/no-unsafe-assignment": "off",
+      "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-member-access": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
+      "@typescript-eslint/no-magic-numbers": "off",
+      "functional/immutable-data": "off",
+      "functional/no-let": "off",
+      // Only helpers.ts reaches Thunderbird with a step: see chrome/steps.ts.
+      "no-restricted-imports": ["error", { patterns: [{ regex: "^(?!\\./helpers\\.ts$)", allowTypeImports: false }] }],
+    },
+  },
   // The extension runs in Thunderbird: browser globals; the tests and scripts run in Node.
   { files: ["src/**/*.ts", "scripts/screenshot/**/*.ts"], languageOptions: { globals: globals.browser } },
   {
