@@ -23,6 +23,7 @@ import { recency } from "./time.ts";
 import { inDateRange, literalLength, searchesText, type HeaderField, type Query, type Term } from "./query.ts";
 import type { BodyIndex, DocumentSet } from "./body-index.ts";
 import { isCheckablePhrase } from "./phrase.ts";
+import { DEFAULT_SORT, type Sort } from "./sort.ts";
 
 /** Every header field a record is prepared with. */
 const HEADER_FIELDS = ["subject", "author", "recipients", "folder", "tags"] as const satisfies readonly HeaderField[];
@@ -84,6 +85,8 @@ export interface SearchOptions {
   readonly now?: number;
   readonly limit?: number;
   readonly body?: BodyIndex | null;
+  /** The order of `results` (by default the best matches first); `total` and `matched` are the same in any. */
+  readonly sort?: Sort;
 }
 
 /**
@@ -402,6 +405,19 @@ interface Ranked {
 const byScoreThenDate = (a: Ranked, b: Ranked): number =>
   b.score - a.score || b.entry.record.date - a.entry.record.date;
 
+/** Oldest first; same dates by id, so the order is stable. */
+const byDate = (a: Ranked, b: Ranked): number =>
+  a.entry.record.date - b.entry.record.date || a.entry.record.id - b.entry.record.id;
+
+/** How results rank for each sort (negative = a first). */
+const COMPARATORS: Readonly<Record<Sort, (a: Ranked, b: Ranked) => number>> = {
+  relevance: byScoreThenDate,
+  newest: (a, b) => byDate(b, a),
+  oldest: byDate,
+};
+
+const comparatorOf = (sort: Sort = DEFAULT_SORT): ((a: Ranked, b: Ranked) => number) => COMPARATORS[sort];
+
 const weightOf = (record: MessageRecord): number => (record.discarded ? DISCARDED_WEIGHT : 1);
 
 /**
@@ -411,21 +427,61 @@ const weightOf = (record: MessageRecord): number => (record.discarded ? DISCARDE
  */
 const cannotRank = (bar: Ranked | undefined, best: number): boolean => bar !== undefined && best < bar.score;
 
+/**
+ * Whether a record cannot enter the results of a sort by date:
+ * `limit` are kept and it would not rank before the last of them. Only counted, not scored.
+ */
+const cannotEnter = (
+  bar: Ranked | undefined,
+  entry: PreparedEntry,
+  compare: (a: Ranked, b: Ranked) => number,
+): boolean => bar !== undefined && compare({ entry, score: NO_MATCH }, bar) >= 0;
+
+/**
+ * Whether a record, scoring at most `best`, can be left unscored for `sort`:
+ * by relevance its score bound tells, by date its date.
+ */
+const skipperOf = (
+  sort: Sort = DEFAULT_SORT,
+  compare: (a: Ranked, b: Ranked) => number,
+): ((bar: Ranked | undefined, entry: PreparedEntry, best: number) => boolean) =>
+  sort === "relevance"
+    ? (bar, _entry, best) => cannotRank(bar, best)
+    : (bar, entry) => cannotEnter(bar, entry, compare);
+
+/** The kept records as results, with highlights and the phrases to check in their text. */
+const resultsOf = (kept: readonly Ranked[], query: Query): readonly SearchResult[] => {
+  const phrases = new Set(
+    query.terms.filter((term) => !term.negate && term.exact && isCheckablePhrase(term.value)).map(({ value }) => value),
+  );
+  return kept.map(({ entry, score }) => {
+    const found = highlightsOf(entry, query.terms);
+    return {
+      record: entry.record,
+      score,
+      ...found,
+      bodyPhrases: found.bodyTerms.filter((value) => phrases.has(value)),
+    };
+  });
+};
+
 /** Search prepared records. `body` is an optional body index (core/body-index.ts) to look words up in the message text too. */
 export const search = (
   prepared: readonly PreparedEntry[],
   query: Query,
-  { now = Date.now(), limit = 50, body = null }: SearchOptions = {},
+  { now = Date.now(), limit = 50, body = null, sort }: SearchOptions = {},
 ): SearchOutcome => {
   const compiled = compileQuery(query, body);
-  const top = createTopK(limit, byScoreThenDate);
+  const compare = comparatorOf(sort);
+  const skips = skipperOf(sort, compare);
+  const top = createTopK(limit, compare);
   const matched: PreparedEntry[] = [];
   for (const entry of prepared) {
     const doc = compiled.admit(entry);
     if (doc === REJECTED) continue;
     const bonus = recencyBonus(entry.record.date, now);
     const weight = weightOf(entry.record);
-    if (cannotRank(top.bar(), (compiled.bound + bonus) * weight)) {
+    if (skips(top.bar(), entry, (compiled.bound + bonus) * weight)) {
       if (compiled.matches(entry.text, doc)) matched.push(entry);
       continue;
     }
@@ -434,20 +490,5 @@ export const search = (
     matched.push(entry);
     top.offer({ entry, score: (score + bonus) * weight });
   }
-  const phrases = new Set(
-    query.terms.filter((term) => !term.negate && term.exact && isCheckablePhrase(term.value)).map(({ value }) => value),
-  );
-  return {
-    total: matched.length,
-    matched,
-    results: top.items().map(({ entry, score }) => {
-      const found = highlightsOf(entry, query.terms);
-      return {
-        record: entry.record,
-        score,
-        ...found,
-        bodyPhrases: found.bodyTerms.filter((value) => phrases.has(value)),
-      };
-    }),
-  };
+  return { total: matched.length, matched, results: resultsOf(top.items(), query) };
 };

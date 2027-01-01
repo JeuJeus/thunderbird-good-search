@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The background side of the popup's search port (messages: protocol.ts).
-// A search may pass `limit` (1..MAX_LIMIT, default 50). A result carries a
+// A search may pass `limit` (1..MAX_LIMIT, default 50) and `sort` (core/sort.ts). A result carries a
 // `snippet` when terms matched in the message text, and `status` carries the
 // text index's progress as `status.text`. Results that matched a quoted phrase
 // only in the text are checked against it (core/phrase.ts); the total then
@@ -10,6 +10,7 @@
 import { cell } from "../core/cell.ts";
 import type { Highlighted } from "../core/display.ts";
 import type { SearchOutcome, SearchResult } from "../core/search.ts";
+import { normalizeSort, type Sort } from "../core/sort.ts";
 import { createSearchSession, type IndexSnapshot, type SearchSession } from "../core/session.ts";
 import type { BodyIndex } from "../core/body-index.ts";
 import { isCheckablePhrase } from "../core/phrase.ts";
@@ -57,14 +58,15 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
-/** The query and result limit of a search request, with malformed or out-of-range values replaced. */
+/** The query, result limit and sort of a search request, with malformed or out-of-range values replaced. */
 export const searchRequest = (
   message: Readonly<Record<string, unknown>>,
-): { readonly query: string; readonly limit: number } => {
-  const { query, limit } = message;
+): { readonly query: string; readonly limit: number; readonly sort: Sort } => {
+  const { query, limit, sort } = message;
   return {
     query: typeof query === "string" ? query.slice(0, MAX_QUERY_LENGTH) : "",
     limit: typeof limit === "number" && Number.isInteger(limit) ? clamp(limit, 1, MAX_LIMIT) : DEFAULT_LIMIT,
+    sort: normalizeSort(sort),
   };
 };
 
@@ -197,10 +199,13 @@ export const createSearchEndpoint = ({
   // Build it before the first request, once the index is loaded.
   void ready.then(() => setTimeout(vocabulary));
   /** One search request: the results, with their phrases checked if there is a text index. */
-  const searchOnce = (session: SearchSession, query: string, limit: number): Promise<CheckedOutcome> => {
+  const searchOnce = (
+    session: SearchSession,
+    { query, limit, sort }: ReturnType<typeof searchRequest>,
+  ): Promise<CheckedOutcome> => {
     const snapshot = service.index.snapshot();
     const body = bodies?.index ?? null;
-    const run = (fetch: number): SearchOutcome => session.search(snapshot, query, { limit: fetch, body });
+    const run = (fetch: number): SearchOutcome => session.search(snapshot, query, { limit: fetch, body, sort });
     if (!bodies) return Promise.resolve({ ...run(limit), approximate: false });
     const misses = (results: readonly SearchResult[]): Promise<ReadonlySet<number>> =>
       bodies.phraseMisses(results).catch(() => new Set<number>());
@@ -255,8 +260,9 @@ export const createSearchEndpoint = ({
 
       const answerSearch = async (message: Readonly<Record<string, unknown>>): Promise<void> => {
         await ready;
-        const { query, limit } = searchRequest(message);
-        const { total, results, approximate } = await searchOnce(session, query, limit);
+        const request = searchRequest(message);
+        const { query } = request;
+        const { total, results, approximate } = await searchOnce(session, request);
         const snippets = bodies
           ? await bodies.snippets(results).catch(() => new Map<number, Highlighted>())
           : new Map<number, Highlighted>();

@@ -75,3 +75,11 @@ test("Ctrl alone starts a peek; with another key or modifier it does not", () =>
   assert.equal(isPeekKey(press("j", { ctrlKey: true })), false);
   assert.equal(isPeekKey(press("Enter", { ctrlKey: true })), false);
 });
+
+test("Alt+S picks the next sort, also where Alt types another character", () => {
+  assert.deepEqual(actionForKey(key("s", { altKey: true })), { type: "sort" });
+  assert.deepEqual(actionForKey(key("ß", { altKey: true, code: "KeyS" })), { type: "sort" });
+  assert.equal(actionForKey(key("s", { altKey: true, shiftKey: true })), null);
+  assert.equal(actionForKey(key("r", { altKey: true })), null);
+  assert.equal(actionForKey(key("s")), null);
+});

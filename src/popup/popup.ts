@@ -22,10 +22,11 @@ import {
   type OpenMode,
   type Section,
 } from "../core/settings.ts";
+import { SORT_KEY, DEFAULT_SORT, isSort, nextSort, normalizeSort, type Sort } from "../core/sort.ts";
 import type { Suggestion } from "../core/suggest.ts";
 import type { BackgroundMessage, PopupMessage, ResultItem, Status } from "../protocol.ts";
 import { messengerApi } from "../thunderbird.ts";
-import { byId, el, setHidden, setInputText, setText } from "../ui/dom.ts";
+import { byId, el, setHidden, setInputText, setSelected, setText } from "../ui/dom.ts";
 import { openFeedbackMail } from "../ui/feedback.ts";
 
 const api = messengerApi();
@@ -73,6 +74,8 @@ interface PopupState {
   readonly tagColors: ReadonlyMap<string, string>;
   /** Where Enter and a click open a result (settings). */
   readonly openMode: OpenMode;
+  /** The order of the results, remembered in localStorage (read synchronously, for the first search). */
+  readonly sort: Sort;
 }
 
 const suggestions = cell<SuggestionState>({
@@ -98,6 +101,7 @@ const state = cell<PopupState>({
   colors: new Map(),
   tagColors: new Map(),
   openMode: "folder",
+  sort: DEFAULT_SORT,
 });
 const change = (changes: Partial<PopupState>): void => {
   state.update((current) => ({ ...current, ...changes }));
@@ -393,8 +397,33 @@ const notify = (text: string): void => {
 const runSearch = (): void => {
   const seq = state.get().seq + 1;
   change({ seq });
-  send({ type: "search", query: input.value, seq });
+  send({ type: "search", query: input.value, seq, sort: state.get().sort });
 };
+
+// --- sort: a menu next to the search box ------------------------------------
+
+const sortMenu = byId("sort", HTMLSelectElement);
+
+const showSort = (): void => {
+  setSelected(sortMenu, state.get().sort);
+};
+
+/** The sort chosen last time, or the default. */
+const storedSort = (): Sort => normalizeSort(localStorage.getItem(SORT_KEY));
+
+/** Sort the results another way, remember it, and search again. */
+const changeSort = (sort: Sort): void => {
+  change({ sort });
+  showSort();
+  localStorage.setItem(SORT_KEY, sort);
+  runSearch();
+};
+
+sortMenu.addEventListener("change", () => {
+  const { value } = sortMenu;
+  if (isSort(value)) changeSort(value);
+  input.focus();
+});
 
 /** Search for what the user typed, and remember it for the next time the popup opens. */
 const searchTyped = (): void => {
@@ -543,6 +572,9 @@ const perform = (action: KeyAction): void => {
       return;
     case "suggestion":
       moveSuggestion(action.delta);
+      return;
+    case "sort":
+      changeSort(nextSort(state.get().sort));
   }
 };
 
@@ -582,7 +614,9 @@ void Promise.all([
   if (state.get().query !== null) render();
 });
 
-// Start where the user left off, with the old query selected so typing replaces it.
+// Start where the user left off, with the old query selected so typing replaces it, in the order last chosen.
+change({ sort: storedSort() });
+showSort();
 setInputText(input, localStorage.getItem(LAST_QUERY) ?? "", "select");
 input.focus();
 runSearch();

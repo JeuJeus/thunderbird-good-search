@@ -240,3 +240,20 @@ test("ß and ss find each other, and the highlight covers the original letters",
   const subject = must(first).record.subject;
   assert.equal((must(first).highlights.subject ?? []).map((i) => subject.charAt(i)).join(""), "Grüße");
 });
+
+test("sorts newest or oldest first, keeping the same matches", () => {
+  const records = [rec(2, { subject: "invoice" }), rec(1, { subject: "i never vote" }), rec(3, { subject: "invoice" })];
+  assert.deepEqual(ids(run(records, "inv")), [2, 3, 1]);
+  const newest = run(records, "inv", { sort: "newest" });
+  assert.deepEqual(ids(newest), [1, 2, 3]);
+  assert.deepEqual(ids(run(records, "inv", { sort: "oldest" })), [3, 2, 1]);
+  assert.equal(newest.total, run(records, "inv").total);
+});
+
+test("a sort by date keeps the right results past the limit", () => {
+  const records = Array.from({ length: 30 }, (_, i) => rec(i + 1, { subject: `invoice ${String(i)}` }));
+  const oldest = run(records, "invoice", { limit: 3, sort: "oldest" });
+  assert.deepEqual(ids(oldest), [30, 29, 28]);
+  assert.equal(oldest.total, 30);
+  assert.equal(oldest.matched.length, 30);
+});

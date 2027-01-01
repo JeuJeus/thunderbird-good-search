@@ -12,11 +12,16 @@
         type="search"
         autocomplete="off"
         spellcheck="false"
-        placeholder="Search mail — try  from:anna invoice,  is:unread  or  body:iban"
+        placeholder="Search mail — try  from:anna invoice  or  body:iban"
         aria-label="Search mail"
         aria-controls="results"
         aria-activedescendant=""
       />
+      <select id="sort" aria-label="Sort" title="Sort (Alt+S)">
+        <option value="relevance">Best match</option>
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+      </select>
     </header>
     <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
     <main id="panes">

@@ -16,6 +16,8 @@ export interface KeyPress {
   readonly shiftKey: boolean;
   readonly altKey: boolean;
   readonly metaKey: boolean;
+  /** The physical key ("KeyS"), where known. */
+  readonly code?: string;
 }
 
 /** What a key does in the popup. */
@@ -24,7 +26,9 @@ export type KeyAction =
   | { readonly type: "open"; readonly mode: OpenMode }
   | { readonly type: "close" }
   | { readonly type: "complete" }
-  | { readonly type: "suggestion"; readonly delta: number };
+  | { readonly type: "suggestion"; readonly delta: number }
+  /** Alt+S: the next sort. */
+  | { readonly type: "sort" };
 
 const move = (delta: number | undefined): KeyAction | null => (delta === undefined ? null : { type: "move", delta });
 
@@ -54,6 +58,15 @@ const altSuggestion = ({ key, ctrlKey, altKey, metaKey }: KeyPress): KeyAction |
   return delta === undefined ? null : { type: "suggestion", delta };
 };
 
+const LETTER = /^[a-z]$/i;
+
+// The letter typed; where Alt makes it another character (macOS: Alt+S is ß), the physical key.
+const altSort = ({ key, code, ctrlKey, altKey, metaKey, shiftKey }: KeyPress): KeyAction | null => {
+  if (!altKey || ctrlKey || metaKey || shiftKey) return null;
+  const letter = LETTER.test(key) || !code?.startsWith("Key") ? key : code.slice("Key".length);
+  return letter.toLowerCase() === "s" ? { type: "sort" } : null;
+};
+
 /** Tried in order: the first that gives an action wins. */
 const KEY_RULES: readonly ((event: KeyPress, openMode: OpenMode) => KeyAction | null)[] = [
   plainMove,
@@ -62,6 +75,7 @@ const KEY_RULES: readonly ((event: KeyPress, openMode: OpenMode) => KeyAction | 
   escapeClose,
   tabComplete,
   altSuggestion,
+  altSort,
 ];
 
 /**

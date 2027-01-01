@@ -6,6 +6,7 @@
 import type { Highlighted } from "./core/display.ts";
 import type { MessageRecord } from "./core/record.ts";
 import type { Highlights } from "./core/search.ts";
+import type { Sort } from "./core/sort.ts";
 import type { Suggestion } from "./core/suggest.ts";
 
 export type IndexState = "loading" | "indexing" | "ready";
@@ -38,7 +39,14 @@ export interface ResultItem {
 
 /** popup → background */
 export type PopupMessage =
-  | { readonly type: "search"; readonly query: string; readonly seq: number; readonly limit?: number }
+  | {
+      readonly type: "search";
+      readonly query: string;
+      readonly seq: number;
+      readonly limit?: number;
+      /** The order of the results; by default the best matches first. */
+      readonly sort?: Sort;
+    }
   | { readonly type: "suggest"; readonly query: string; readonly cursor: number; readonly seq: number }
   /** The stored text of message `id`, with what `query` matches in it marked. */
   | { readonly type: "preview"; readonly id: number; readonly query: string; readonly seq: number };

@@ -44,3 +44,9 @@ export const setChecked = (input: HTMLInputElement, checked: boolean): void => {
   // eslint-disable-next-line functional/immutable-data, no-param-reassign -- a form control's state can only be set as a property
   input.checked = checked;
 };
+
+/** Choose a select's option by value. Like `checked`, the choice is a property. */
+export const setSelected = (select: HTMLSelectElement, value: string): void => {
+  // eslint-disable-next-line functional/immutable-data, no-param-reassign -- a form control's state can only be set as a property
+  select.value = value;
+};

@@ -155,8 +155,13 @@ test("nothing is posted to a port after it disconnects", async () => {
 });
 
 test("searchRequest replaces malformed values and clamps the limit", () => {
-  assert.deepEqual(searchRequest({ query: "inv", limit: 10 }), { query: "inv", limit: 10 });
-  assert.deepEqual(searchRequest({ query: 42, limit: "10" }), { query: "", limit: DEFAULT_LIMIT });
+  assert.deepEqual(searchRequest({ query: "inv", limit: 10 }), { query: "inv", limit: 10, sort: "relevance" });
+  assert.deepEqual(searchRequest({ query: 42, limit: "10", sort: "date" }), {
+    query: "",
+    limit: DEFAULT_LIMIT,
+    sort: "relevance",
+  });
+  assert.equal(searchRequest({ sort: "oldest" }).sort, "oldest");
   assert.equal(searchRequest({ limit: 1e9 }).limit, MAX_LIMIT);
   assert.equal(searchRequest({ limit: -3 }).limit, 1);
   assert.equal(searchRequest({ query: "x".repeat(5000) }).query.length, MAX_QUERY_LENGTH);
