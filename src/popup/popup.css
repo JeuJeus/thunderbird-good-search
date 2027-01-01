@@ -238,6 +238,7 @@ kbd {
   border-radius: 3px;
 }
 #settings,
+#feedback,
 #about {
   color: inherit;
   margin-left: 8px;

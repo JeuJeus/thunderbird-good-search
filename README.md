@@ -61,7 +61,8 @@ Open **Settings** in the search window's footer.
 
 - **Opening:** shows the shortcut, and sets what `Enter` and a click do: show in folder, open in a tab or a window. If that is a tab, `Shift+Enter` shows the folder instead; if a window, `Ctrl+Enter` does.
 
-- **About** (also in the search window's footer): version, license, links to the source code, issues and the listing.
+- **About** (also in the search window's footer): version, license, links to the source code and the listing.
+- **Feedback** (in About and the footer): a new mail to the author with the add-on, Thunderbird and OS versions filled in; nothing goes out until you send it.
 
 Per account and folder (inherited by subfolders):
 

@@ -19,6 +19,7 @@ import type { Suggestion } from "../core/suggest.ts";
 import type { BackgroundMessage, PopupMessage, ResultItem, Status } from "../protocol.ts";
 import { messengerApi } from "../thunderbird.ts";
 import { byId, el, setHidden, setInputText, setText } from "../ui/dom.ts";
+import { openFeedbackMail } from "../ui/feedback.ts";
 
 const api = messengerApi();
 const LAST_QUERY = "good-search:last-query";
@@ -490,6 +491,10 @@ setInterval(() => {
 byId("settings", HTMLAnchorElement).addEventListener("click", (event) => {
   event.preventDefault();
   void api.runtime.openOptionsPage().then(close);
+});
+byId("feedback", HTMLAnchorElement).addEventListener("click", (event) => {
+  event.preventDefault();
+  void openFeedbackMail(api).then(close);
 });
 // openOptionsPage cannot jump to a section, so the settings page is asked to through storage.session.
 byId("about", HTMLAnchorElement).addEventListener("click", (event) => {

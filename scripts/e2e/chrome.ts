@@ -238,5 +238,30 @@ if (addons) tabmail.closeTab(addons);
 return { opened: Boolean(browser), links };
 `;
 
+/**
+ * Click Feedback in the popup's footer: a new message opens, filled in; it is closed
+ * unsent. (Whether the popup then closes can't be seen in this first session, as with
+ * the settings page.)
+ */
+export const FEEDBACK = String.raw`
+if (!(await openPopup())) return { opened: false };
+const link = await until(() => popupDoc()?.getElementById("feedback"), 10000);
+if (!link) return { opened: false };
+link.click();
+const win = await until(() => {
+  const compose = Services.wm.getMostRecentWindow("msgcompose");
+  return compose?.gMsgCompose && compose.document.readyState === "complete" && compose;
+}, 15000);
+if (!win) return { opened: false, errors: addonErrors() };
+await sleep(1500);
+const to = [...win.document.querySelectorAll("#toAddrContainer mail-address-pill")].map((pill) => pill.emailAddress);
+const subject = win.document.getElementById("msgSubject")?.value ?? "";
+const lines = (win.document.getElementById("messageEditor")?.contentDocument?.body?.innerText ?? "").split("\n");
+win.gContentChanged = false;
+win.gMsgCompose.bodyModified = false;
+win.close();
+return { opened: true, to, subject, lines };
+`;
+
 /** Script errors from the add-on's pages so far, and what it logged. */
 export const DIAGNOSTICS = "await sleep(500); return { errors: addonErrors(), log: addonLog() };";

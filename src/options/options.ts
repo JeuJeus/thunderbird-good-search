@@ -10,6 +10,7 @@ import {
   type Settings,
 } from "../core/settings.ts";
 import { messengerApi, type MailAccount } from "../thunderbird.ts";
+import { openFeedbackMail } from "../ui/feedback.ts";
 import { byId, el, setChecked, setHidden, setText } from "../ui/dom.ts";
 import { rowsOf, toggled, visibleRows, exclusionsInside, accountTypeOf, type Row, type Switch } from "./rows.ts";
 
@@ -180,6 +181,10 @@ void showShortcut();
 // --- about: version and links ----------------------------------------------
 
 setText(byId("version", HTMLElement), api.runtime.getManifest().version);
+byId("feedback", HTMLAnchorElement).addEventListener("click", (event) => {
+  event.preventDefault();
+  void openFeedbackMail(api);
+});
 
 // Web links go to the default browser, not a Thunderbird tab; without the API the link opens as usual.
 const { openDefaultBrowser } = api.windows;

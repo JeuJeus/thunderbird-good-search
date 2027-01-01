@@ -96,6 +96,14 @@ export interface Port {
   readonly onDisconnect: Listenable<() => void | Promise<void>>;
 }
 
+/** The fields of a new message that the add-on fills in. */
+export interface ComposeDetails {
+  readonly to?: readonly string[];
+  readonly subject?: string;
+  readonly plainTextBody?: string;
+  readonly isPlainText?: boolean;
+}
+
 export interface StorageArea {
   readonly get: (keys?: string | readonly string[] | null) => Promise<Readonly<Record<string, unknown>>>;
   readonly set: (items: Readonly<Record<string, unknown>>) => Promise<void>;
@@ -159,6 +167,10 @@ export interface Messenger {
   readonly messengerUtilities: {
     readonly convertToPlainText: (body: string) => Promise<string>;
   };
+  readonly compose: {
+    /** Opens a new message to write; needs no permission of its own. */
+    readonly beginNew: (details: ComposeDetails) => Promise<unknown>;
+  };
   readonly mailTabs: {
     readonly query: (query: {
       readonly windowId?: number;
@@ -194,6 +206,8 @@ export interface Messenger {
     readonly id: string;
     readonly getURL: (path: string) => string;
     readonly getManifest: () => { readonly version: string };
+    readonly getBrowserInfo: () => Promise<{ readonly version: string }>;
+    readonly getPlatformInfo: () => Promise<{ readonly os: string; readonly arch: string }>;
     readonly connect: (info: { readonly name: string }) => Port;
     readonly sendMessage: (message: unknown) => Promise<unknown>;
     readonly openOptionsPage: () => Promise<void>;

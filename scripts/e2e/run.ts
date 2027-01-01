@@ -20,6 +20,7 @@ import {
   ABOUT,
   ADDON_ID,
   DIAGNOSTICS,
+  FEEDBACK,
   HELPERS,
   INSTALL,
   KEYS,
@@ -31,6 +32,7 @@ import {
   STARTED,
   SUGGEST,
 } from "./chrome.ts";
+import { FEEDBACK_ADDRESS } from "../../src/core/feedback.ts";
 import { connectMarionette, type Marionette } from "./marionette.ts";
 import { addPref, MAIL, makeProfile, sentAt } from "./profile.ts";
 import { launch, stop, thunderbirdBinary } from "./thunderbird.ts";
@@ -39,11 +41,17 @@ const root = join(import.meta.dirname, "..", "..");
 const work = process.env["E2E_DIR"] ?? join(root, ".e2e");
 const port = Number(process.env["E2E_PORT"] ?? "2829");
 const version = process.argv[2] ?? "140.0esr";
+interface Feedback {
+  readonly opened: boolean;
+  readonly to?: readonly string[];
+  readonly subject?: string;
+  readonly lines?: readonly string[];
+}
 interface About {
   readonly opened: boolean;
   readonly links: number;
 }
-/** The links in the About section of the settings page: source code, issues, listing. */
+/** The links in the About section of the settings page: source code, feedback, listing. */
 const ABOUT_LINKS = 3;
 const now = Date.now();
 const log = join(work, "thunderbird.log");
@@ -180,7 +188,8 @@ const searchChecks = async (tb: Marionette): Promise<void> => {
   );
 };
 
-const firstStart = async (tb: Marionette): Promise<void> => {
+/** `thunderbird`: the version running, as Thunderbird reports it. */
+const firstStart = async (tb: Marionette, thunderbird: string): Promise<void> => {
   const installed = await step<{ readonly active?: boolean; readonly shortcut?: boolean; readonly button?: boolean }>(
     tb,
     INSTALL,
@@ -199,6 +208,19 @@ const firstStart = async (tb: Marionette): Promise<void> => {
     opened.status,
   );
   await searchChecks(tb);
+  const feedback = await step<Feedback>(tb, FEEDBACK);
+  check(
+    "Feedback in the footer opens a new mail to the feedback address",
+    feedback.opened && feedback.to?.join() === FEEDBACK_ADDRESS,
+    feedback,
+  );
+  check(
+    "the feedback mail names the add-on and Thunderbird versions",
+    feedback.subject === `Good Search ${manifest.version}: feedback` &&
+      feedback.lines?.includes(`Good Search ${manifest.version}`) === true &&
+      feedback.lines.includes(`Thunderbird ${thunderbird}`),
+    feedback,
+  );
   const about = await step<About>(tb, ABOUT);
   check("About in the footer opens the settings, with their links", about.opened && about.links === ABOUT_LINKS, about);
   const { log: logged } = await step<{ readonly log: readonly string[] }>(tb, DIAGNOSTICS);
@@ -272,7 +294,7 @@ const tested = await session(binary, base, async (tb) => {
 
 const inProcess = copyProfile(base, join(work, "profile-in-process"));
 addPref(inProcess, "extensions.webextensions.remote", false);
-await session(binary, inProcess, firstStart);
+await session(binary, inProcess, (tb) => firstStart(tb, tested));
 await session(binary, inProcess, restart);
 
 const normal = copyProfile(base, join(work, "profile-normal"));
