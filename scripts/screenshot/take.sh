@@ -9,7 +9,10 @@ port="${PORT:-18431}"
 out="$root/.screenshot"
 rm -rf "$out"
 "$root/node_modules/.bin/tsc" -p "$root/tsconfig.screenshot.json"
-cp "$root/scripts/screenshot/index.html" "$out/scripts/screenshot/"
+# The real popup page, running mock.js (the real popup over dummy mail) in place of popup.js.
+sed -e 's|href="popup.css"|href="../../src/popup/popup.css"|' -e 's|src="popup.js"|src="mock.js"|' \
+  "$root/src/popup/popup.html" >"$out/scripts/screenshot/index.html"
+grep -q 'src="mock.js"' "$out/scripts/screenshot/index.html"
 cp "$root/src/popup/popup.css" "$out/src/popup/"
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$out" >/dev/null 2>&1 &
 server=$!

@@ -8,6 +8,7 @@ import { prepare } from "../../src/core/search.ts";
 import { createSearchSession } from "../../src/core/session.ts";
 import { highlightAll, snippet } from "../../src/core/snippet.ts";
 import { parseQuery, searchesText } from "../../src/core/query.ts";
+import { SORT_KEY } from "../../src/core/sort.ts";
 import { buildVocabulary, suggest } from "../../src/core/suggest.ts";
 import type { BackgroundMessage, PopupMessage } from "../../src/protocol.ts";
 import type { Messenger, Port } from "../../src/thunderbird.ts";
@@ -55,7 +56,11 @@ const answer = (message: PopupMessage): BackgroundMessage => {
       truncated: false,
     };
   }
-  const { total, results } = session.search(index, message.query, { now: NOW, body });
+  const { total, results } = session.search(index, message.query, {
+    now: NOW,
+    body,
+    ...(message.sort ? { sort: message.sort } : {}),
+  });
   return {
     type: "results",
     seq: message.seq,
@@ -89,6 +94,7 @@ globalThis.messenger = {
 } as unknown as Messenger;
 
 localStorage.setItem("good-search:last-query", QUERY);
+localStorage.removeItem(SORT_KEY);
 await import("../../src/popup/popup.ts");
 const input = document.getElementById("query");
 if (input instanceof HTMLInputElement) {
