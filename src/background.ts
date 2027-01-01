@@ -122,9 +122,15 @@ const afterReply = (work: () => Promise<unknown>): void => {
 /**
  * Open a message from the popup: close the popup, then open the message in the
  * window below. A message that is gone is dropped from the index instead, and
- * the popup, still open, is told so: `{gone: true}`.
+ * the popup, still open, is told so: `{gone: true}`. A record carried over from
+ * an earlier session is looked up first (see IndexService.locate).
  */
-const openRequested = async ({ id, mode }: OpenRequest): Promise<{ readonly gone?: true; readonly opened?: true }> => {
+const openRequested = async ({
+  id: requested,
+  mode,
+}: OpenRequest): Promise<{ readonly gone?: true; readonly opened?: true }> => {
+  const id = await service.locate(requested);
+  if (id === null) return { gone: true };
   if (!(await messageExists(api, id))) {
     await service.forget([id]);
     return { gone: true };

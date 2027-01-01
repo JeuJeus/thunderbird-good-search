@@ -198,6 +198,11 @@ const restart = async (tb: Marionette): Promise<void> => {
   );
   const { log: logged } = await step(tb, steps.diagnostics);
   check(
+    "after a restart the header index is carried over, not rebuilt from nothing",
+    logged.some((line) => line.includes(`carried over ${MAIL.length} messages`)),
+    logged,
+  );
+  check(
     "after a restart the text index is loaded, not read again",
     logged.some((line) => line.includes(`loaded the text index of ${MAIL.length} messages`)) &&
       !logged.some((line) => line.includes("reading the text")),

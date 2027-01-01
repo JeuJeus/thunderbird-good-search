@@ -75,3 +75,24 @@ test("lists the ids of records not seen", () => {
     [1, 3],
   );
 });
+
+test("finds the carried-over twins of records, and the carried-over records of a folder", () => {
+  const index = createMessageIndex();
+  const twin = (id: number, folderId: string, key: string): MessageRecord => ({
+    ...rec(id, folderId),
+    headerMessageId: key,
+  });
+  index.upsert([twin(-1, "f1", "a"), twin(-2, "f1", "b"), twin(-3, "f2", "a"), twin(4, "f1", "c")]);
+  assert.deepEqual(index.twinsOf([twin(7, "f1", "a")]), [-1], "same folder and Message-ID only");
+  assert.deepEqual(index.twinsOf([twin(8, "f1", "c")]), [], "a current record is no twin");
+  assert.deepEqual(
+    [...index.carriedOverIn("f1")].sort((a, b) => a - b),
+    [-2, -1],
+  );
+  assert.deepEqual([...index.carriedOverFolders()].sort(), ["f1", "f2"]);
+  index.remove([-1, -2]);
+  assert.deepEqual(index.carriedOverIn("f1"), []);
+  assert.deepEqual(index.carriedOverFolders(), ["f2"]);
+  index.upsert([twin(-3, "f3", "a")]);
+  assert.deepEqual(index.carriedOverFolders(), ["f3"], "a replaced record moves");
+});

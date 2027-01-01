@@ -140,6 +140,7 @@ export interface Messenger {
   readonly messages: {
     readonly list: (folderId: string) => Promise<MessageList>;
     readonly continueList: (messageListId: string) => Promise<MessageList>;
+    readonly query: (query: { readonly folderId?: string; readonly headerMessageId?: string }) => Promise<MessageList>;
     readonly get: (messageId: number) => Promise<MessageHeader | null>;
     readonly getFull: (messageId: number, options?: { readonly decrypt?: boolean }) => Promise<MessagePart>;
     readonly tags: {

@@ -2,14 +2,17 @@
 //
 // Keeps the search index complete and current: loads it, crawls what is missing,
 // follows Thunderbird's change events, and persists everything to `store` so the
-// index survives the background page being suspended.
+// index survives the background page being suspended and Thunderbird restarts.
 //
 // Thunderbird's message ids are only valid for one session. `session` tells
-// whether the stored index belongs to the current session; if not, it is
-// discarded and rebuilt.
+// whether the stored index belongs to the current session. If not, its records
+// are carried over under negative ids (see isCarriedOver in core/record.ts), so
+// they can be searched at once, and every folder is listed again: a fresh record
+// replaces its carried-over twin (same folder and Message-ID), and a folder that
+// was listed drops the carried-over records left in it (mail deleted meanwhile).
 
 import { cell } from "../core/cell.ts";
-import { folderPath, toRecord, type MessageRecord, type Place } from "../core/record.ts";
+import { folderPath, isCarriedOver, toRecord, type MessageRecord, type Place } from "../core/record.ts";
 import type { HeaderStatus, IndexState } from "../protocol.ts";
 import type { MailFolder, MessageHeader, MessageList, Messenger } from "../thunderbird.ts";
 import { createQueue } from "./async.ts";
@@ -68,6 +71,12 @@ export interface IndexService {
   readonly refilter: () => Promise<void>;
   /** Drop messages that turned out to be gone (see open.ts messageExists). */
   readonly forget: (ids: readonly number[]) => Promise<void>;
+  /**
+   * The current id of the message of record `id`: the id itself, or for a
+   * carried-over record the id Thunderbird gives its message now. Null if that
+   * message is gone; its record is then dropped.
+   */
+  readonly locate: (id: number) => Promise<number | null>;
   /**
    * Apply a change of `label` to the indexed messages it changes. In memory
    * only: stored records are labeled again when they are loaded.
@@ -136,8 +145,11 @@ export const createIndexService = ({
   const upsert = (all: readonly MessageRecord[]): Promise<void> =>
     serially(async () => {
       const records = all.filter(includes).map(label);
+      const twins = index.twinsOf(records.filter((record) => !isCarriedOver(record.id)));
       index.upsert(records);
+      index.remove(twins);
       await store.putAll(records);
+      if (twins.length) await store.deleteIds(twins);
       notify();
     });
 
@@ -161,6 +173,22 @@ export const createIndexService = ({
       change({ doneFolders });
       await store.setMeta(DONE_FOLDERS, [...doneFolders]);
     });
+
+  /** A folder was listed: what is left of its carried-over records is gone, and it is done. */
+  const folderListed = async (folderId: string): Promise<void> => {
+    const left = index.carriedOverIn(folderId);
+    if (left.length) await remove(left);
+    await markFolderDone(folderId);
+  };
+
+  /** Drop the carried-over records of folders that were not listed, unless listing them failed. */
+  const dropCarriedOver = async (failed: ReadonlySet<string>): Promise<void> => {
+    const left = index
+      .carriedOverFolders()
+      .filter((folderId) => !failed.has(folderId))
+      .flatMap(index.carriedOverIn);
+    if (left.length) await remove(left);
+  };
 
   const runCrawl = async ({ full }: { readonly full: boolean }): Promise<void> => {
     change({ state: "indexing" });
@@ -186,7 +214,7 @@ export const createIndexService = ({
       },
       onFolderDone: async (folderId) => {
         listed.update((count) => count + 1);
-        await markFolderDone(folderId);
+        await folderListed(folderId);
       },
       onProgress: (progress) => {
         change({ progress });
@@ -201,6 +229,7 @@ export const createIndexService = ({
       const messages = seen.get().reduce((sum, page) => sum + page.length, 0);
       info(`[good-search] listed ${messages} messages in ${listed.get()} folders in ${Date.now() - started} ms`);
     }
+    await dropCarriedOver(failed.get());
     if (!full) return;
     const crawled = new Set(seen.get().flat());
     const vanished = (id: number): boolean => {
@@ -237,7 +266,7 @@ export const createIndexService = ({
           seen.update((pages) => [...pages, records.map((record) => record.id)]);
           await upsert(records);
         },
-        onFolderDone: markFolderDone,
+        onFolderDone: folderListed,
         onError: (folderId, error) => {
           failed.set(true);
           log(`[good-search] could not index folder ${folderId}:`, error);
@@ -306,14 +335,40 @@ export const createIndexService = ({
     await session.claim();
   };
 
-  /** Load the stored index, or start from scratch if it belongs to another session. */
+  /**
+   * Store the carried-over records in place of the old ones, then claim the
+   * store for this session. If that fails, the store is left unclaimed: the next
+   * load carries over again, which is always safe.
+   */
+  const storeCarriedOver = async (records: readonly MessageRecord[]): Promise<void> => {
+    try {
+      await store.replaceAll(records);
+      await session.claim();
+    } catch (error) {
+      log("[good-search] could not store the index carried over:", error);
+    }
+  };
+
+  /**
+   * Load the stored index. If it belongs to another session, carry its records
+   * over under new ids: search them at once, store them while the crawl starts.
+   */
   const loadStored = async (): Promise<void> => {
-    if (!(await session.isCurrent())) {
-      await reset();
+    const stored = await store.loadAll();
+    if (await session.isCurrent()) {
+      index.upsert(stored.map(label));
+      change({ doneFolders: new Set(folderIdsFrom(await store.getMeta(DONE_FOLDERS))) });
       return;
     }
-    index.upsert((await store.loadAll()).map(label));
-    change({ doneFolders: new Set(folderIdsFrom(await store.getMeta(DONE_FOLDERS))) });
+    const carried = stored
+      .filter((record) => record.folderId && record.headerMessageId && includes(record))
+      .map((record, i) => label({ ...record, id: -(i + 1) }));
+    index.remove(index.idsExcept(new Set()));
+    index.upsert(carried);
+    change({ doneFolders: new Set() });
+    info(`[good-search] carried over ${carried.length} messages from the last session`);
+    // Queued behind this load, before any crawl or event writes.
+    void serially(() => storeCarriedOver(carried));
   };
 
   /**
@@ -407,6 +462,20 @@ export const createIndexService = ({
     async forget(ids) {
       await ready;
       await remove(ids);
+    },
+    async locate(id) {
+      await ready;
+      if (!isCarriedOver(id)) return id;
+      const record = index.get(id);
+      if (!record?.folderId) return null;
+      const { folderId, headerMessageId } = record;
+      const [found] = (await api.messages.query({ folderId, headerMessageId })).messages;
+      if (!found) {
+        await remove([id]);
+        return null;
+      }
+      await upsert([toRecord(found)]);
+      return found.id;
     },
     async relabel() {
       await ready;

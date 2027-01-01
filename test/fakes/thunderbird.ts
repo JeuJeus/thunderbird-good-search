@@ -203,6 +203,14 @@ export const fakeApi = ({
         return inFolder ? Promise.resolve(paginate(inFolder)) : Promise.reject(new Error(`no such folder ${folderId}`));
       },
       continueList,
+      query: ({ folderId, headerMessageId }) =>
+        Promise.resolve(
+          paginate(
+            (folderId === undefined ? [...inFolders.values()].flat() : (inFolders.get(folderId) ?? [])).filter(
+              (message) => headerMessageId === undefined || message.headerMessageId === headerMessageId,
+            ),
+          ),
+        ),
       get: (id) => Promise.resolve(byId().get(id) ?? null),
       getFull,
       tags: { list: () => Promise.resolve([]), onCreated: event(), onUpdated: event(), onDeleted: event() },

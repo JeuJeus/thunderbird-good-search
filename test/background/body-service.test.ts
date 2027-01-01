@@ -6,6 +6,7 @@ import { createIndexService, type IndexService } from "../../src/background/serv
 import { cell } from "../../src/core/cell.ts";
 import { search, type SearchResult } from "../../src/core/search.ts";
 import { parseQuery } from "../../src/core/query.ts";
+import { toRecord } from "../../src/core/record.ts";
 import { fakeApi, folder, header, type FakeApi, type FakeMessage } from "../fakes/thunderbird.ts";
 import { fakeStore, fakeSession, type FakeStore } from "../fakes/store.ts";
 import { must } from "../fakes/records.ts";
@@ -35,7 +36,14 @@ const setup = async ({
     readonly onCreated?: (bodies: BodyService) => void;
   }): Promise<Env> => {
   const api = fakeApi({ folders: [inbox], messages: { INBOX: mail } });
-  const headers = createIndexService({ api, store, session: fakeSession(), index: headerIndex, log: quiet });
+  const headers = createIndexService({
+    api,
+    store,
+    session: fakeSession(),
+    index: headerIndex,
+    log: quiet,
+    info: quiet,
+  });
   headers.register();
   const bodies = createBodyService({
     api,
@@ -415,4 +423,32 @@ test("storedText gives the stored text of a Message-ID, and says when only its s
   assert.equal(cut.truncated, true);
   assert.equal(cut.text.length, 20_000);
   assert.equal(await env.bodies.storedText("nope@example.com"), null);
+});
+
+test("a carried-over record's text is read only once its fresh record arrives", async () => {
+  const api = fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox, { body: "radon" })] } });
+  const index = createMessageIndex();
+  const headers = {
+    index,
+    status: () => ({ state: "ready" as const, messages: index.size(), foldersDone: 1, foldersTotal: 1 }),
+    subscribe: () => () => undefined,
+  };
+  index.upsert([{ ...toRecord(header(1, inbox)), id: -1 }]);
+  const bodies = createBodyService({
+    api,
+    store: fakeStore(),
+    headers,
+    pauseMs: 0,
+    snapshotDelayMs: 0,
+    log: quiet,
+    info: quiet,
+  });
+  await bodies.start();
+  await bodies.idle();
+  assert.deepEqual(api.textRequests, [], "its id names no message");
+  index.upsert([toRecord(header(1, inbox))]);
+  index.remove([-1]);
+  await bodies.refilter();
+  await bodies.idle();
+  assert.deepEqual(api.textRequests, [1]);
 });

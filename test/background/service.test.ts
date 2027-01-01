@@ -36,16 +36,84 @@ const indexedIds = (service: IndexService): readonly number[] =>
     .entries.map((e) => e.record.id)
     .sort();
 
-test("a new session starts from scratch and crawls every folder", async () => {
+test("a new session lists every folder again and drops mail deleted meanwhile", async () => {
   const stale = fakeStore([toRecord(header(99, inbox))], { doneFolders: ["INBOX"] });
   const { service, store } = setup({ store: stale });
   await service.start();
   await service.idle();
   assert.deepEqual(indexedIds(service), [1, 2, 3]);
   assert.deepEqual([...store.data.keys()].sort(), [1, 2, 3]);
-  assert.deepEqual(store.meta.get("doneFolders"), ["INBOX", "Work"]);
+  assert.deepEqual([...(store.meta.get("doneFolders") as string[])].sort(), ["INBOX", "Work"]);
   assert.equal(service.status().state, "ready");
   assert.equal(service.status().messages, 3);
+});
+
+/** A record stored in an earlier session: message `id`'s Message-ID under another id. */
+const earlier = (id: number, inFolder = inbox): ReturnType<typeof toRecord> => ({
+  ...toRecord(header(id, inFolder)),
+  id: id + 100,
+});
+
+const messageIdsOf = (service: IndexService): readonly string[] =>
+  service.index
+    .snapshot()
+    .entries.map((e) => e.record.headerMessageId)
+    .sort();
+
+test("a new session searches the stored index at once, under ids of its own", async () => {
+  const store = fakeStore([earlier(1), earlier(2), earlier(3, work)], { doneFolders: ["INBOX", "Work"] });
+  const { service } = setup({ store });
+  await service.start();
+  const ids = service.index.snapshot().entries.map((e) => e.record.id);
+  assert.equal(ids.length, 3, "searchable before the crawl");
+  assert.ok(
+    ids.every((id) => id < 0),
+    "none of the old ids, which now name other messages",
+  );
+  assert.deepEqual(messageIdsOf(service), ["1@example.com", "2@example.com", "3@example.com"]);
+  await service.idle();
+  assert.deepEqual(indexedIds(service), [1, 2, 3], "each replaced by its fresh record");
+  assert.deepEqual([...store.data.keys()].sort(), [1, 2, 3]);
+});
+
+test("carried-over records of folders that are gone go; those of a folder that fails to list stay", async () => {
+  const old = folder("Old");
+  const store = fakeStore([earlier(1), earlier(5, old), earlier(3, work)]);
+  const api = fakeApi({ folders: [inbox, work], messages: { INBOX: [header(1, inbox)] } });
+  const service = createIndexService({ api, store, session: fakeSession(), log: noLog, info: noLog });
+  await service.start();
+  await service.idle();
+  const kept = service.index.snapshot().entries.map((e) => e.record);
+  assert.deepEqual(kept.map((record) => record.headerMessageId).sort(), ["1@example.com", "3@example.com"]);
+  assert.ok(must(kept.find((record) => record.folderId === "Work")).id < 0, "Work could not be listed");
+});
+
+test("waking up after a restart carries the carried-over records over again", async () => {
+  const store = fakeStore([earlier(1), earlier(2)]);
+  const first = setup({ store });
+  await first.service.start();
+  await first.service.idle();
+  const again = setup({ store });
+  await again.service.start();
+  assert.deepEqual(messageIdsOf(again.service), ["1@example.com", "2@example.com", "3@example.com"]);
+  await again.service.idle();
+  assert.deepEqual(indexedIds(again.service), [1, 2, 3]);
+});
+
+test("locate gives the current id of a carried-over record, or drops it if its message is gone", async () => {
+  const store = fakeStore([earlier(1), earlier(7)]);
+  const { service } = setup({ store });
+  await service.start();
+  const idOf = (messageId: string): number =>
+    must(service.index.snapshot().entries.find((e) => e.record.headerMessageId === messageId)).record.id;
+  const carried = idOf("1@example.com");
+  const gone = idOf("7@example.com");
+  assert.equal(await service.locate(carried), 1);
+  assert.equal(service.index.get(carried), undefined, "replaced by the fresh record");
+  assert.equal(await service.locate(gone), null);
+  assert.equal(service.index.get(gone), undefined);
+  assert.equal(await service.locate(2), 2, "a current id stays");
+  await service.idle();
 });
 
 test("waking up in the same session loads the store and resumes the crawl", async () => {

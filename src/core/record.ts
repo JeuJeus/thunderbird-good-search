@@ -31,6 +31,14 @@ export interface MessageRecord {
   readonly discarded?: boolean;
 }
 
+/**
+ * Whether a record id comes from an earlier Thunderbird session. Thunderbird's
+ * ids last one session and start at 1, so records carried over from an earlier
+ * session get negative ids: they can be searched, but their message has to be
+ * looked up again (by folder and Message-ID) before it can be opened or read.
+ */
+export const isCarriedOver = (id: number): boolean => id < 0;
+
 /** Where a record lives: what `in:` and the exclusion settings look at. */
 export interface Place {
   readonly accountId?: string | undefined;

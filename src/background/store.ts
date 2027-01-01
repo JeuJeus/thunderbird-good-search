@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // IndexedDB persistence for the index, and a marker in storage.session telling
-// whether the stored index belongs to the running Thunderbird session.
+// whether the stored index belongs to the running Thunderbird session. If not,
+// its records are carried over under new ids (see isCarriedOver in core/record.ts).
 //
 // Message text is kept apart, keyed by the Message-ID header, so it outlives
 // the session: `bodyTokens` holds each message's words and attachment names
@@ -53,6 +54,8 @@ export interface Store {
   readonly deleteIds: (ids: readonly number[]) => Promise<void>;
   /** Forget the records and the meta data; message texts are kept. */
   readonly clear: () => Promise<void>;
+  /** Replace the records with `records` and forget the meta data, in one transaction. */
+  readonly replaceAll: (records: readonly MessageRecord[]) => Promise<void>;
   readonly getMeta: (key: string) => Promise<unknown>;
   readonly setMeta: (key: string, value: unknown) => Promise<void>;
   /** The words of every stored message text, in batches. */
@@ -225,6 +228,12 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
     clear: () =>
       transaction([RECORDS, META], "readwrite", (stores) => {
         stores.forEach((store) => store.clear());
+      }),
+    replaceAll: (list) =>
+      transaction([RECORDS, META], "readwrite", ([records, meta]) => {
+        records?.clear();
+        meta?.clear();
+        list.forEach((record) => records?.put(record));
       }),
     getMeta: (key) => request(META, "readonly", (meta) => meta.get(key) as IDBRequest<unknown>),
     setMeta: async (key, value) => {

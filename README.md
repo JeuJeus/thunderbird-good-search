@@ -76,7 +76,7 @@ Per account and folder (inherited by subfolders):
 ## Good to know
 
 - **IMAP, News, Exchange:** reading message text downloads messages that are not stored offline. Turn **Text** off for such accounts if that is a problem.
-- **First start:** the header index rebuilds each time Thunderbird starts (message ids last one session); this takes seconds. The text index is kept across restarts, so only new mail is read again.
+- **First start:** the first index takes seconds to build. Both indexes are kept across restarts: search works at once, while the header index is refreshed in the background and only new mail is read again.
 - **Encrypted mail** (OpenPGP, S/MIME) is found by its headers only: its text is never decrypted, read or stored, and `has:attachment` does not see its files.
 - More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).
 

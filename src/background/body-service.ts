@@ -19,7 +19,7 @@ import { cell } from "../core/cell.ts";
 import { createBodyIndex, tokenize, type BodyIndex, type IndexEntry } from "../core/body-index.ts";
 import type { Highlighted } from "../core/display.ts";
 import { fold } from "../core/normalize.ts";
-import type { MessageRecord } from "../core/record.ts";
+import { isCarriedOver, type MessageRecord } from "../core/record.ts";
 import type { SearchResult } from "../core/search.ts";
 import { hasPhrase } from "../core/phrase.ts";
 import { snippet } from "../core/snippet.ts";
@@ -291,11 +291,15 @@ export const createBodyService = ({
     });
   };
 
-  /** The record to read for a pending Message-ID, if it needs reading: any of its messages not failed this session. */
+  /**
+   * The record to read for a pending Message-ID, if it needs reading: any of its
+   * messages not failed this session. Carried-over records name no message yet:
+   * their text is read once the crawl has given them their current id.
+   */
   const recordToRead = (key: string): MessageRecord | undefined => {
     const ids = idsByKey.get(key);
     if (!ids || !needsRead(key)) return undefined;
-    const id = [...ids].find((candidate) => !failed.has(candidate));
+    const id = [...ids].find((candidate) => !isCarriedOver(candidate) && !failed.has(candidate));
     return id === undefined ? undefined : wanted.get(id);
   };
 

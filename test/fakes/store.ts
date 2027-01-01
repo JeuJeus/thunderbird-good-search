@@ -88,6 +88,12 @@ export const fakeStore = (
       metaMap.clear();
       return Promise.resolve();
     },
+    replaceAll: (list) => {
+      data.clear();
+      metaMap.clear();
+      list.forEach((record) => data.set(record.id, record));
+      return Promise.resolve();
+    },
     getMeta: (key) => Promise.resolve(metaMap.get(key)),
     setMeta: (key, value) => {
       metaMap.set(key, value);
