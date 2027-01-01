@@ -1,5 +1,13 @@
 # Good Search for Thunderbird
 
+[![CI](https://github.com/JeuJeus/thunderbird-good-search/actions/workflows/ci.yml/badge.svg)](https://github.com/JeuJeus/thunderbird-good-search/actions/workflows/ci.yml)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
+[![Thunderbird 140+](https://img.shields.io/badge/Thunderbird-140%2B-0a84ff?logo=thunderbird&logoColor=white)](https://www.thunderbird.net)
+[![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](tsconfig.base.json)
+[![Node 26+](https://img.shields.io/badge/Node-26%2B-5fa04e?logo=nodedotjs&logoColor=white)](package.json)
+[![Code style: Prettier](https://img.shields.io/badge/code_style-Prettier-f7b93e?logo=prettier&logoColor=white)](https://prettier.io)
+[![Linted with ESLint](https://img.shields.io/badge/linted_with-ESLint-4b32c3?logo=eslint&logoColor=white)](eslint.config.ts)
+
 Most apps you use every day find things as you type. Thunderbird searches by exact keywords, in a separate tab, and only after you're done typing. Good Search builds a local full-text index of every account and folder, so each keystroke returns ranked, typo-tolerant matches in about 5–40 ms, even on 100k messages.
 
 <picture>
