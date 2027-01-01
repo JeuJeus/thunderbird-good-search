@@ -257,3 +257,13 @@ test("a sort by date keeps the right results past the limit", () => {
   assert.equal(oldest.total, 30);
   assert.equal(oldest.matched.length, 30);
 });
+
+test("the results are the same whichever way the index runs", () => {
+  const records = Array.from({ length: 30 }, (_, i) => rec(i + 1, { subject: `invoice ${String(i % 7)}` }));
+  for (const sort of ["relevance", "newest", "oldest"] as const) {
+    const forward = run(records, "invoice 3", { limit: 3, sort });
+    const backward = run([...records].reverse(), "invoice 3", { limit: 3, sort });
+    assert.deepEqual(ids(backward), ids(forward), sort);
+    assert.equal(backward.total, forward.total);
+  }
+});

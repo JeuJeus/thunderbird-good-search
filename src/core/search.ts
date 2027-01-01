@@ -445,17 +445,34 @@ const resultsOf = (kept: readonly Ranked[], query: Query): readonly SearchResult
  * `matched`. A record that cannot rank even with its best possible score is
  * only matched, not scored.
  */
+/**
+ * Whether to walk `prepared` from its end, so that what `sort` ranks first
+ * comes early: the newest mail (by relevance too, which favours recent mail),
+ * or the oldest. The first kept results then rule out most of the rest
+ * unscored. The index runs in the order mail was added, often a folder oldest
+ * first, and its ends tell which way. Walking backwards keeps the memory
+ * order; a sorted copy would not, and searching it is slower than scoring more.
+ */
+const walksBackward = (prepared: readonly PreparedEntry[], sort: Sort): boolean => {
+  const first = prepared[0]?.record.date ?? 0;
+  const last = prepared.at(-1)?.record.date ?? 0;
+  return sort === "oldest" ? last < first : last > first;
+};
+
 const rank = (
   prepared: readonly PreparedEntry[],
   compiled: CompiledQuery,
   top: TopK<Ranked>,
-  now: number,
+  { now, sort }: { readonly now: number; readonly sort: Sort },
 ): readonly PreparedEntry[] => {
   const matched: PreparedEntry[] = [];
   const first = prepared[0];
   if (!first) return matched;
   const best: Probe = { entry: first, score: 0 };
-  for (const entry of prepared) {
+  const count = prepared.length;
+  const backward = walksBackward(prepared, sort);
+  for (let i = 0; i < count; i++) {
+    const entry = prepared[backward ? count - 1 - i : i] ?? first;
     const doc = compiled.admit(entry);
     if (doc === REJECTED) continue;
     const bonus = recencyBonus(entry.record.date, now);
@@ -481,6 +498,6 @@ export const search = (
   { now = Date.now(), limit = 50, body = null, sort = DEFAULT_SORT }: SearchOptions = {},
 ): SearchOutcome => {
   const top = createTopK(limit, COMPARATORS[sort]);
-  const matched = rank(prepared, compileQuery(query, body), top, now);
+  const matched = rank(prepared, compileQuery(query, body), top, { now, sort });
   return { total: matched.length, matched, results: resultsOf(top.items(), query) };
 };
