@@ -15,7 +15,7 @@ Thunderbird's search matches exact words only, and searches across folders only 
   <img alt="Typing &quot;clock from:em&quot;: results update on every key, Tab takes a suggested sender, holding Ctrl previews a message, Enter opens it" src="docs/demo-light.gif" />
 </picture>
 
-Requires Thunderbird 140+. Everything stays local: the add-on sends nothing anywhere. It can only read accounts, messages and tags, and store its index.
+Requires Thunderbird 140+. **Everything stays local, and no AI is involved:** the add-on sends nothing anywhere. It can only read accounts, messages and tags, and store its index.
 
 ## Usage
 
@@ -64,7 +64,7 @@ Open **Settings** in the search window's footer.
 - **Opening:** shows the shortcut, and sets what `Enter` and a click do: show in folder, open in a tab or a window. If that is a tab, `Shift+Enter` shows the folder instead; if a window, `Ctrl+Enter` does.
 
 - **How to search** (**Help** in the search window's footer): the query and key tables above.
-- **About** (also in the search window's footer): version, license, links to the source code and the listing.
+- **About** (also in the search window's footer): what it does, its limits, version, license, links to the source code and the listing.
 - **Feedback** (in About and the footer): a new mail to the author with the add-on, Thunderbird and OS versions filled in; nothing goes out until you send it.
 
 Per account and folder (inherited by subfolders):

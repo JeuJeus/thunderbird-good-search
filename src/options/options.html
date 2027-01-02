@@ -115,11 +115,21 @@
     </table>
     <ul class="hint">
       <li>Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.</li>
-      <li>Case and accents are ignored: <code>muller</code> finds <code>Müller</code>.</li>
-      <li>Free words need 3+ characters to be looked up in the message text.</li>
-      <li>The text of PDF attachments counts as message text; a snippet from one shows its file name.</li>
-      <li>An empty query lists the newest mail.</li>
-      <li>Sort by best match, newest or oldest first with the menu next to the box.</li>
+      <li>
+        Case and accents are ignored: <code>muller</code> finds <code>Müller</code>, <code>strasse</code> finds
+        <code>Straße</code>.
+      </li>
+      <li>
+        Free words need 3+ characters to be looked up in the message text. Attachment names count as message text
+        (<code>contract.pdf</code>), and so does the text of PDF attachments: a snippet from one shows 📎 and the file
+        name.
+      </li>
+      <li>Each result shows its account, marked with a color dot per account.</li>
+      <li>
+        Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty
+        query lists the newest mail.
+      </li>
+      <li>Sort by best match, newest or oldest first with the menu next to the box; the choice is remembered.</li>
     </ul>
     <table class="help">
       <thead>
@@ -169,9 +179,26 @@
     </table>
     <h2 id="about">About</h2>
     <p><strong>Good Search</strong> <span id="version"></span></p>
+    <!-- Keep in step with the README's introduction. -->
     <p class="hint">
-      Everything stays on this computer: Good Search sends nothing anywhere. Free software under the
-      <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL 3.0 or later</a>.
+      Thunderbird's search matches exact words only, and searches across folders only in a separate tab, after you press
+      Enter. Good Search indexes every account locally and shows ranked, typo-tolerant results as you type.
+    </p>
+    <ul class="hint">
+      <li>
+        PDF attachments: up to 3 per message, up to 5 MB each, the first 100 pages. Scans without a text layer and
+        password-protected PDFs are skipped.
+      </li>
+      <li>Encrypted mail (OpenPGP, S/MIME) is found by its headers only: its text is never decrypted or read.</li>
+      <li>
+        Left out on purpose, to do one thing well: <code>OR</code> (complexity), the text of Office files (far more
+        formats and quirks than PDF, each another parser for untrusted files) and bulk actions (use Thunderbird's own
+        search).
+      </li>
+    </ul>
+    <p class="hint">
+      <strong>Everything stays on this computer, and no AI is involved:</strong> Good Search sends nothing anywhere.
+      Free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL 3.0 or later</a>.
     </p>
     <p id="links" class="links">
       <a href="https://github.com/JeuJeus/thunderbird-good-search">Source code</a>
