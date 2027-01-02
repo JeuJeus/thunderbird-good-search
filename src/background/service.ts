@@ -148,8 +148,8 @@ export const createIndexService = ({
       const twins = index.twinsOf(records.filter((record) => !isCarriedOver(record.id)));
       index.upsert(records);
       index.remove(twins);
-      await store.putAll(records);
-      if (twins.length) await store.deleteIds(twins);
+      // One transaction: an interruption cannot leave a message stored twice.
+      await store.putAll(records, twins);
       notify();
     });
 
@@ -360,6 +360,7 @@ export const createIndexService = ({
       change({ doneFolders: new Set(folderIdsFrom(await store.getMeta(DONE_FOLDERS))) });
       return;
     }
+    // Without folder and Message-ID a message cannot be looked up again.
     const carried = stored
       .filter((record) => record.folderId && record.headerMessageId && includes(record))
       .map((record, i) => label({ ...record, id: -(i + 1) }));

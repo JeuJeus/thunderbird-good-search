@@ -50,7 +50,8 @@ export interface StoredBody {
 
 export interface Store {
   readonly loadAll: () => Promise<readonly MessageRecord[]>;
-  readonly putAll: (records: readonly MessageRecord[]) => Promise<void>;
+  /** Store `records` and delete the records `replaced`, in one transaction. */
+  readonly putAll: (records: readonly MessageRecord[], replaced?: readonly number[]) => Promise<void>;
   readonly deleteIds: (ids: readonly number[]) => Promise<void>;
   /** Forget the records and the meta data; message texts are kept. */
   readonly clear: () => Promise<void>;
@@ -217,9 +218,10 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
   return {
     loadAll: async () =>
       (await request(RECORDS, "readonly", (records) => records.getAll())) as readonly MessageRecord[],
-    putAll: (list) =>
+    putAll: (list, replaced = []) =>
       transaction([RECORDS], "readwrite", ([records]) => {
         list.forEach((record) => records?.put(record));
+        replaced.forEach((id) => records?.delete(id));
       }),
     deleteIds: (ids) =>
       transaction([RECORDS], "readwrite", ([records]) => {

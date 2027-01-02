@@ -75,8 +75,9 @@ export const fakeStore = (
         ),
       ),
     loadAll: () => Promise.resolve([...data.values()]),
-    putAll: (list) => {
+    putAll: (list, replaced = []) => {
       list.forEach((record) => data.set(record.id, record));
+      replaced.forEach((id) => data.delete(id));
       return Promise.resolve();
     },
     deleteIds: (ids) => {
