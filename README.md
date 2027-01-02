@@ -15,11 +15,18 @@ Thunderbird's search matches exact words only, and searches across folders only 
   <img alt="Typing &quot;clock from:em&quot;: results update on every key, Tab takes a suggested sender, holding Ctrl previews a message, Enter opens it" src="docs/demo-light.gif" />
 </picture>
 
-Requires Thunderbird 140+. **Everything stays local, and no AI is involved:** the add-on sends nothing anywhere. It can only read accounts, messages and tags, and store its index.
+**Everything stays local, and no AI is involved:** the add-on sends nothing anywhere. It can only read accounts, messages and tags, and store its index.
+
+## Install
+
+- Requires Thunderbird 140+.
+- From [addons.thunderbird.net](https://addons.thunderbird.net/thunderbird/addon/good-search/), or build the `.xpi` yourself (see [Development](#development)).
 
 ## Usage
 
 Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it under Add-ons Manager → gear → **Manage Extension Shortcuts**) or click the toolbar button. While indexing, the button's icon shows a progress ring with the percentage: blue for folders, grey for message text; hover it for details.
+
+### Search
 
 | Query                                   | Matches                                                          |
 | --------------------------------------- | ---------------------------------------------------------------- |
@@ -45,6 +52,8 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 - Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.
 - Sort by best match, newest or oldest first with the menu next to the box; the choice is remembered.
 
+### Keys
+
 | Key                                       | Action                                         |
 | ----------------------------------------- | ---------------------------------------------- |
 | `↑` `↓` `Ctrl+N/P` `Ctrl+J/K` `PgUp/PgDn` | move                                           |
@@ -62,16 +71,13 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 Open **Settings** in the search window's footer.
 
 - **Opening:** shows the shortcut, and sets what `Enter` and a click do: show in folder, open in a tab or a window. If that is a tab, `Shift+Enter` shows the folder instead; if a window, `Ctrl+Enter` does.
-
+- **Accounts and folders** (inherited by subfolders):
+  - **Search** off: not indexed, never found.
+  - **Text** off: found by its headers, but the message text and its PDF attachments are never read.
+  - Server accounts (IMAP, News, Exchange) are marked while **Text** is on.
 - **How to search** (**Help** in the search window's footer): the query and key tables above.
 - **About** (also in the search window's footer): what it does, its limits, version, license, links to the source code and the listing.
 - **Feedback** (in About and the footer): a new mail to the author with the add-on, Thunderbird and OS versions filled in; nothing goes out until you send it.
-
-Per account and folder (inherited by subfolders):
-
-- **Search** off: not indexed, never found.
-- **Text** off: found by its headers, but the message text and its PDF attachments are never read.
-- Server accounts (IMAP, News, Exchange) are marked while **Text** is on.
 
 ## Good to know
 
@@ -132,3 +138,7 @@ npm run icons          # -> docs/icon-{32,64,128}.png, from src/icons/ (needs rs
 - To debug, run `npm run dev`, then **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `build/manifest.json` (not `src/`: it holds no JavaScript); **Inspect** opens the background console, **Reload** applies a change.
 
 Code: `src/core/` pure logic (matching, query language, ranking), `src/background/` index and Thunderbird APIs, `src/popup/` and `src/options/` the UI, `src/thunderbird.ts` the typed Thunderbird API.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE)
