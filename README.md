@@ -81,6 +81,25 @@ Per account and folder (inherited by subfolders):
 - **Encrypted mail** (OpenPGP, S/MIME) is found by its headers only: its text is never decrypted, read or stored, and `has:attachment` does not see its files.
 - More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).
 
+## Compared
+
+As researched in January 2027.  
+Thunderbird = its Quick Filter, Search Messages and global search together.  
+✅ yes · ◐ partly · ❌ no
+
+|                         | Good Search   | Thunderbird     | Mail Search for TB | OmniSearch    | Expression Search NG | Gmail          | Outlook        |
+| ----------------------- | ------------- | --------------- | ------------------ | ------------- | -------------------- | -------------- | -------------- |
+| **Kind**                | **TB add-on** | **TB built in** | **TB add-on**      | **TB add-on** | **TB add-on**        | **other mail** | **other mail** |
+| All folders at once     | ✅            | ✅              | ✅                 | ✅            | ◐                    | ✅             | ✅             |
+| Results as you type     | ✅            | ◐ one folder    | ✅                 | ✅            | ❌                   | ◐              | ◐              |
+| Typo tolerance          | ✅            | ❌              | ❌                 | ✅            | ◐ 3 fields           | ❌             | ❌             |
+| Ranked by relevance     | ✅            | ◐               | ✅                 | ✅            | ❌                   | ✅             | ✅             |
+| Query language          | ✅            | ◐ forms         | ✅                 | ◐             | ✅                   | ✅             | ✅             |
+| `OR`                    | ❌            | ✅              | ✅                 | ❌            | ◐                    | ✅             | ✅             |
+| Attachment text         | ◐ PDF         | ❌              | ✅ PDF, Office     | ❌            | ❌                   | ✅             | ✅             |
+| Bulk actions on results | ❌            | ✅              | ✅                 | ❌            | ✅                   | ✅             | ✅             |
+| Fully local             | ✅            | ✅              | ✅                 | ✅            | ✅                   | ❌             | ❌             |
+
 ## How it works
 
 - The background script crawls every message's headers into an in-memory index and follows Thunderbird's change events.
