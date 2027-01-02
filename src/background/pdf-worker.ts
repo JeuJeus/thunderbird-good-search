@@ -6,20 +6,22 @@
 // no worker of its own.
 
 import * as pdfjs from "../vendor/pdfjs/pdf.min.mjs";
-import { extractText, type PdfReply, type PdfRequest } from "./pdf-text.ts";
+import { extractText, type PdfMessage, type PdfRequest } from "./pdf-text.ts";
 
 /** The parts of a worker's global scope used here (the DOM types describe a page's). */
 interface WorkerScope {
   pdfjsWorker?: unknown;
-  readonly postMessage: (reply: PdfReply) => void;
+  readonly postMessage: (message: PdfMessage) => void;
   readonly addEventListener: (type: "message", listener: (event: MessageEvent<PdfRequest>) => void) => void;
 }
 
 const scope = globalThis as unknown as WorkerScope;
-// Loaded while the first request is already being listened for: none is missed.
+// Loaded while requests are already listened for: none is missed. The reader
+// sends none before the worker says it is ready, so its time limit is for reading.
 const parser = import("../vendor/pdfjs/pdf.worker.min.mjs").then((module) => {
   // eslint-disable-next-line functional/immutable-data -- pdf.js looks for its parser under this global
   scope.pdfjsWorker = module;
+  scope.postMessage({ ready: true });
 });
 
 scope.addEventListener("message", ({ data: { id, data, maxLength } }) => {

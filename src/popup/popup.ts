@@ -179,7 +179,7 @@ const snippetLine = (snippet: Snippet | undefined): readonly HTMLDivElement[] =>
   snippet
     ? [
         el("div", "line", [
-          ...(snippet.file === undefined ? [] : [el("span", "snippet-file", [`📎 ${snippet.file || "attachment"}`])]),
+          ...(snippet.file === undefined ? [] : [el("span", "snippet-file", [`📎 ${snippet.file}`])]),
           el("span", "snippet", highlighted(snippet.text, snippet.positions)),
         ]),
       ]

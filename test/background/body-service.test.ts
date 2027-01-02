@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   createBodyService,
+  PDFS_UNREAD,
   TEXT_VERSION,
   type BodyService,
   type BodyServiceOptions,
@@ -189,7 +190,7 @@ test("a message that never answers is given up on, the rest goes on", async () =
   const env = await setup({
     mail: [header(1, inbox, { body: "radon" }), header(2, inbox, { body: "hangs" })],
     extract: (id) =>
-      id === 2 ? new Promise<never>(() => undefined) : Promise.resolve({ text: "radon", attachments: [] }),
+      id === 2 ? new Promise<never>(() => undefined) : Promise.resolve({ text: "radon", attachments: [], files: [] }),
     readTimeoutMs: 10,
   });
   assert.deepEqual(find(env, "radon"), [1]);
@@ -245,7 +246,7 @@ test("turning Text off stops the reading already under way", async () => {
       read.add(id);
       textOff.set(true);
       void holder.get()?.refilter();
-      return Promise.resolve({ text: "radon", attachments: [] });
+      return Promise.resolve({ text: "radon", attachments: [], files: [] });
     },
     onCreated: (bodies) => {
       holder.set(bodies);
@@ -402,7 +403,7 @@ test("a text written after the snapshot deletes it, so the next start rebuilds f
   const first = await setup({ mail: [header(1, inbox, { body: "radon" })] });
   await tick();
   await first.store.putBodies([
-    { key: "9@example.com", tokens: ["zebra"], text: "zebra", attachments: [], version: TEXT_VERSION },
+    { key: "9@example.com", tokens: ["zebra"], text: "zebra", files: [], attachments: [], version: TEXT_VERSION },
   ]);
   assert.equal(first.store.snapshot(), undefined);
 
@@ -535,10 +536,41 @@ test("texts stored before PDFs were read are read again if a PDF is attached, th
   assert.deepEqual(find(again, "regard"), [1]);
 });
 
-test("if the PDF reader fails, the message is not stored, so it is read again later", async () => {
+test("if a PDF cannot be read now, the message text is stored, and read again next session", async () => {
   const broken = { text: () => Promise.reject(new Error("the PDF worker failed")) };
   const env = await setup({ mail: [withPdf(), header(2, inbox, { body: "plain" })], pdf: broken });
-  assert.deepEqual([...env.store.bodies.keys()], ["2@example.com"]);
+  assert.deepEqual(find(env, "anna attached"), [1], "the message's own text is searchable");
+  assert.equal(must(env.store.bodies.get("1@example.com")).version, PDFS_UNREAD);
+  assert.deepEqual(
+    env.api.textRequests.filter((id) => id === 1),
+    [1],
+    "not read again this session",
+  );
+  await tick();
   const again = await setup({ mail: [withPdf()], store: env.store, pdf: fakePdfReader() });
+  assert.deepEqual(again.api.textRequests, [1]);
   assert.deepEqual(find(again, "regard"), [1]);
+  assert.equal(must(again.store.bodies.get("1@example.com")).version, TEXT_VERSION);
+});
+
+test("a PDF that cannot be downloaded leaves the message to be read again, its text found meanwhile", async () => {
+  const mail = [withPdf({ attachments: ["gone.pdf"], files: {} })];
+  const env = await setup({ mail, pdf: fakePdfReader() });
+  const api = {
+    ...env.api,
+    messages: { ...env.api.messages, getAttachmentFile: () => Promise.reject(new Error("detached")) },
+  };
+  const bodies = createBodyService({
+    api,
+    store: fakeStore(),
+    headers: env.headers,
+    pdf: fakePdfReader(),
+    pauseMs: 0,
+    log: quiet,
+    info: quiet,
+  });
+  await bodies.start();
+  await bodies.idle();
+  assert.deepEqual(find({ headers: env.headers, bodies }, "attached"), [1]);
+  assert.equal(bodies.index.isStale("1@example.com"), true);
 });

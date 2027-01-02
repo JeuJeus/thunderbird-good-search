@@ -4,11 +4,13 @@
 // runs on every upload. Fails on any error or warning, except two kinds that
 // come from the linter checking against Firefox: "invalid permission" for
 // Thunderbird's own permissions, and keys unsupported by Firefox for Android,
-// where Thunderbird add-ons never run. Warnings in vendor/ are about libraries
-// shipped unchanged from their releases (pdf.js), which reviewers check against them.
+// where Thunderbird add-ons never run. pdf.js, shipped unchanged from its
+// release (which reviewers check it against), may have the warnings it is
+// known to have, in its own files; any other warning there still fails.
 
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { PDFJS_DIR, PDFJS_FILES } from "./vendor.ts";
 
 /** Thunderbird-only permissions in src/manifest.json, which the linter does not know. */
 const THUNDERBIRD_PERMISSIONS: readonly string[] = ["accountsRead", "messagesRead", "messagesTagsList"];
@@ -40,7 +42,12 @@ const isThunderbirdPermission = ({ code, message }: Message): boolean =>
 const isFirefoxOnly = (message: Message): boolean =>
   isThunderbirdPermission(message) || ANDROID_WARNINGS.has(message.code);
 
-const isVendored = ({ file }: Message): boolean => file?.startsWith("vendor/") ?? false;
+/** What addons-linter says of pdf.js: it loads parts of itself with import() of a computed URL. */
+const PDFJS_WARNINGS: ReadonlySet<string> = new Set(["UNSAFE_VAR_ASSIGNMENT"]);
+const PDFJS_PATHS: ReadonlySet<string> = new Set(PDFJS_FILES.map((file) => `${PDFJS_DIR}/${basename(file)}`));
+
+const isKnownInPdfJs = ({ code, file }: Message): boolean =>
+  PDFJS_WARNINGS.has(code) && file !== undefined && PDFJS_PATHS.has(file);
 
 const describe = (kind: string, { code, message, file }: Message): string =>
   `${kind} ${code}: ${message}${file ? ` (${file})` : ""}`;
@@ -55,7 +62,7 @@ const report = JSON.parse(run.stdout) as Report;
 const problems = [
   ...report.errors.map((message) => describe("error", message)),
   ...report.warnings
-    .filter((message) => !isFirefoxOnly(message) && !isVendored(message))
+    .filter((message) => !isFirefoxOnly(message) && !isKnownInPdfJs(message))
     .map((message) => describe("warning", message)),
 ];
 const lines = [

@@ -10,6 +10,7 @@ import {
 } from "../../src/background/body-text.ts";
 import { cell } from "../../src/core/cell.ts";
 import { fakePdfReader } from "../fakes/pdf.ts";
+import type { MessagePart } from "../../src/thunderbird.ts";
 import { fakeApi, folder, header, type FakeMessage } from "../fakes/thunderbird.ts";
 
 const inbox = folder("INBOX");
@@ -60,7 +61,11 @@ test("lists attachments by file name and leaves their content out of the text", 
       },
     ],
   };
-  assert.deepEqual(await read({ mime }), { text: "See attached", attachments: ["notes.txt", "invoice.pdf", ""] });
+  assert.deepEqual(await read({ mime }), {
+    text: "See attached",
+    attachments: ["notes.txt", "invoice.pdf", ""],
+    files: [],
+  });
 });
 
 test("isAttachment: marked or named files, but not parts embedded by Content-ID", () => {
@@ -78,7 +83,7 @@ test("cuts huge text parts before working on them", async () => {
 
 test("encrypted messages are never decrypted and yield no text", async () => {
   const message = await read({ encrypted: true, body: "the secret plan", attachments: ["plan.pdf"] });
-  assert.deepEqual(message, { text: "", attachments: [], encrypted: true });
+  assert.deepEqual(message, { text: "", attachments: [], files: [], encrypted: true });
 });
 
 test("isEncrypted: Thunderbird's decryption status, encrypted MIME types, or an inline PGP block", () => {
@@ -103,7 +108,7 @@ test("isEncrypted: Thunderbird's decryption status, encrypted MIME types, or an 
 const withPdfs = async (extra: Partial<FakeMessage>) => {
   const api = fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox, extra)] } });
   const pdf = fakePdfReader();
-  return { read: await readMessage(api, 1, pdf), api, pdf };
+  return { read: await readMessage(api, 1, { pdf }), api, pdf };
 };
 
 test("reads the text of PDF attachments, by type or by name, and no other files", async () => {
@@ -130,7 +135,7 @@ test("reads the text of PDF attachments, by type or by name, and no other files"
       },
     },
   };
-  const read = await readMessage(spied, 1, pdf);
+  const read = await readMessage(spied, 1, { pdf });
   assert.deepEqual(files.get(), [
     [1, "1.2"],
     [1, "1.3"],
@@ -164,10 +169,10 @@ test("without a PDF reader, or with no PDF attached, nothing is downloaded", asy
     folders: [inbox],
     messages: { INBOX: [header(1, inbox, { attachments: ["a.pdf"], files: { "a.pdf": "radon" } })] },
   });
-  assert.equal((await readMessage(api, 1)).files, undefined);
+  assert.deepEqual((await readMessage(api, 1)).files, []);
   assert.deepEqual(api.fileRequests, []);
   const { read, api: other } = await withPdfs({ body: "hi", attachments: ["a.txt"], files: { "a.txt": "x" } });
-  assert.equal(read.files, undefined);
+  assert.deepEqual(read.files, []);
   assert.deepEqual(other.fileRequests, []);
 });
 
@@ -175,4 +180,62 @@ test("the PDFs of an encrypted message are not read", async () => {
   const { read, api } = await withPdfs({ encrypted: true, attachments: ["a.pdf"], files: { "a.pdf": "radon" } });
   assert.equal(read.encrypted, true);
   assert.deepEqual(api.fileRequests, []);
+});
+
+const pdfPart = (name: string, extra: Partial<MessagePart> = {}): MessagePart => ({
+  contentType: "application/pdf",
+  name,
+  partName: "1.2",
+  size: 10,
+  ...extra,
+});
+const withMime = (parts: readonly MessagePart[]) =>
+  fakeApi({
+    folders: [inbox],
+    messages: {
+      INBOX: [
+        header(1, inbox, {
+          mime: { contentType: "multipart/mixed", parts: [{ contentType: "text/plain", body: "hi" }, ...parts] },
+        }),
+      ],
+    },
+  });
+
+test("a PDF of unknown size is not downloaded", async () => {
+  const { size: _, ...unsized } = pdfPart("a.pdf");
+  const api = withMime([unsized]);
+  const read = await readMessage(api, 1, { pdf: fakePdfReader() });
+  assert.deepEqual(read.files, []);
+  assert.deepEqual(api.fileRequests, []);
+});
+
+test("a PDF that cannot be downloaded leaves the message incomplete, its text read all the same", async () => {
+  const api = withMime([pdfPart("a.pdf")]);
+  const read = await readMessage(api, 1, { pdf: fakePdfReader() });
+  assert.equal(read.text, "hi");
+  assert.equal(read.incomplete, true);
+});
+
+test("PDFs not read within the budget leave the message incomplete", async () => {
+  const mail = header(1, inbox, {
+    body: "hi",
+    attachments: ["a.pdf", "b.pdf"],
+    files: { "a.pdf": "aa", "b.pdf": "bb" },
+  });
+  const api = fakeApi({ folders: [inbox], messages: { INBOX: [mail] } });
+  const late = (): Promise<string> =>
+    new Promise((resolve) => {
+      setTimeout(() => {
+        resolve("late");
+      }, 200);
+    });
+  const read = await readMessage(api, 1, { pdf: { text: late }, pdfBudgetMs: 20 });
+  assert.equal(read.text, "hi");
+  assert.deepEqual(read.files, []);
+  assert.equal(read.incomplete, true);
+});
+
+test("characters that turn text direction around are left out of file names", async () => {
+  const { read } = await withPdfs({ attachments: ["invoice\u202Efdp.exe"], files: {} });
+  assert.deepEqual(read.attachments, ["invoicefdp.exe"]);
 });

@@ -18,7 +18,6 @@ import { cell } from "../core/cell.ts";
 import type { MessageRecord } from "../core/record.ts";
 import type { StorageArea } from "../thunderbird.ts";
 import { foldSharpS } from "../core/normalize.ts";
-import type { FileText } from "./body-text.ts";
 
 const DB_NAME = "good-search";
 // Version 3 drops the texts stored before: they may hold the decrypted text of
@@ -36,6 +35,15 @@ const SESSION_KEY = "indexSession";
 const FIRST_VERSION_WITHOUT_DECRYPTED_TEXT = 3;
 const DEFAULT_TOKEN_BATCH = 2000;
 
+/** A stored text, the message's or an attachment's, is cut to this many characters. */
+export const MAX_STORED_TEXT = 20_000;
+
+/** The text of an attached file, and its name. */
+export interface FileText {
+  readonly name: string;
+  readonly text: string;
+}
+
 /** The stored words of a message text; `attachments` is missing in rows stored before they were recorded. */
 export interface StoredTokens {
   readonly key: string;
@@ -52,9 +60,11 @@ export interface BodyText {
 }
 
 /** A freshly read message text, as it is stored. */
-export interface StoredBody extends BodyText {
+export interface StoredBody {
   readonly key: string;
   readonly tokens: readonly string[];
+  readonly text: string;
+  readonly files: readonly FileText[];
   readonly attachments: readonly string[];
   readonly version: number;
 }
@@ -258,7 +268,8 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
       writeBodies((tokens, texts) => {
         list.forEach(({ key, tokens: words, text, files, attachments, version }) => {
           tokens.put({ key, tokens: words.join(" "), attachments, version });
-          texts.put(files?.length ? { key, text, files } : { key, text });
+          // Rows stay small: most messages have no attachment text.
+          texts.put(files.length ? { key, text, files } : { key, text });
         });
       }),
     deleteBodies: (keys) =>

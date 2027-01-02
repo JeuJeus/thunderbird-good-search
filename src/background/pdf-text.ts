@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Reads the text of PDF attachments with pdf.js, which ships unchanged in
-// vendor/pdfjs/ (see scripts/build.sh). pdf.js runs in a worker of its own
+// vendor/pdfjs/ (see scripts/vendor.ts). pdf.js runs in a worker of its own
 // (pdf-worker.ts), started once a PDF is to be read: the background page only
 // hands it the bytes and gets plain text back, so parsing never holds it up.
 // One PDF is read at a time; a PDF that takes too long is given up on by
 // stopping the worker, and the worker is stopped too once no PDF has been
-// read for a while.
+// read for a while. The time a PDF is given starts once the worker is ready:
+// loading pdf.js does not count against the first one.
 //
 // Only the text layer is read: a scan without one yields "" (no OCR). So does
 // a PDF that needs a password, is broken, or takes too long. A worker that
 // fails as a whole (pdf.js missing, say) is no answer about the file: the read
-// is rejected, so the message is tried again later instead of stored without it.
+// is rejected, and the caller tries again later.
 
 import type * as PdfJs from "pdfjs-dist";
 import { cell } from "../core/cell.ts";
-import { createQueue } from "./async.ts";
+import { abortable, createQueue, isTimeout, withTimeout } from "./async.ts";
 import type { Log } from "./labels.ts";
 
 /** The parts of pdf.js used here. */
@@ -24,7 +25,7 @@ export type PdfJsModule = Pick<typeof PdfJs, "getDocument">;
 /** Pages past this are not read: the text kept of a file is short anyway. */
 export const MAX_PDF_PAGES = 100;
 /** Reading one PDF gives up after this long. */
-export const PDF_TIMEOUT_MS = 10_000;
+const PDF_TIMEOUT_MS = 10_000;
 /** The worker is stopped after this long without a PDF to read. */
 const WORKER_IDLE_MS = 60_000;
 
@@ -52,7 +53,15 @@ const readPages = async (doc: PdfJs.PDFDocumentProxy, maxLength: number): Promis
  * worker, and in tests.
  */
 export const extractText = async (pdfjs: PdfJsModule, data: Uint8Array, maxLength: number): Promise<string> => {
-  const task = pdfjs.getDocument({ data, verbosity: 0 });
+  // What a PDF can make pdf.js do is kept to reading text, whatever later versions default to.
+  const task = pdfjs.getDocument({
+    data,
+    verbosity: 0,
+    enableXfa: false,
+    useSystemFonts: false,
+    disableFontFace: true,
+    stopAtErrors: false,
+  });
   try {
     return await readPages(await task.promise, maxLength);
   } finally {
@@ -67,10 +76,13 @@ export interface PdfRequest {
   readonly maxLength: number;
 }
 
-/** What the worker answers: the text, or why there is none. `failed`: the worker itself failed, not the file. */
-export type PdfReply =
+/** What the worker says: that it is ready, or the text of a request, or why there is none. */
+export type PdfMessage =
+  | { readonly ready: true }
   | { readonly id: number; readonly text: string }
-  | { readonly id: number; readonly error: string; readonly failed?: true };
+  | { readonly id: number; readonly error: string };
+
+type PdfReply = Exclude<PdfMessage, { readonly ready: true }>;
 
 /** The parts of a Worker used here; tests stand in for it. */
 export interface PdfWorker {
@@ -82,9 +94,10 @@ export interface PdfWorker {
 export interface PdfReader {
   /**
    * The text of a PDF, whitespace collapsed, at most `maxLength` characters; ""
-   * if there is none to read. Rejects if the worker failed as a whole.
+   * if there is none to read. Rejects if the worker failed as a whole, or if
+   * `signal` aborted before the PDF's turn came.
    */
-  readonly text: (data: Uint8Array, maxLength: number) => Promise<string>;
+  readonly text: (data: Uint8Array, maxLength: number, signal?: AbortSignal) => Promise<string>;
 }
 
 export interface PdfReaderOptions {
@@ -99,8 +112,20 @@ export interface PdfReaderOptions {
 export const spawnPdfWorker = (getURL: (path: string) => string) => (): PdfWorker =>
   new Worker(getURL("background/pdf-worker.js"), { type: "module" });
 
-const isReply = (value: unknown): value is PdfReply =>
-  typeof value === "object" && value !== null && typeof (value as { readonly id?: unknown }).id === "number";
+/** A started worker, and when it is ready to read. */
+interface Running {
+  readonly worker: PdfWorker;
+  readonly ready: Promise<void>;
+}
+
+/** A request the worker is reading. */
+interface Pending {
+  readonly id: number;
+  readonly resolve: (reply: PdfReply) => void;
+  readonly reject: (error: Error) => void;
+}
+
+const WORKER_FAILED = "the PDF worker failed";
 
 export const createPdfReader = ({
   spawn,
@@ -109,74 +134,76 @@ export const createPdfReader = ({
   log = console.warn,
 }: PdfReaderOptions): PdfReader => {
   const queue = createQueue();
-  const worker = cell<PdfWorker | null>(null);
+  const running = cell<Running | null>(null);
   const idleTimer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
   const nextId = cell(0);
-  // The request under way: its id, and how to settle it.
-  const pending = cell<{ readonly id: number; readonly settle: (reply: PdfReply) => void } | null>(null);
+  const pending = cell<Pending | null>(null);
 
   const stop = (): void => {
-    worker.get()?.terminate();
-    worker.set(null);
+    running.get()?.worker.terminate();
+    running.set(null);
   };
 
-  const settle = (reply: PdfReply): void => {
-    const current = pending.get();
-    if (current?.id !== reply.id) return;
-    pending.set(null);
-    current.settle(reply);
-  };
-
-  const started = (): PdfWorker => {
-    const running = worker.get();
-    if (running) return running;
-    const spawned = spawn();
-    spawned.addEventListener("message", (event) => {
-      const { data } = event as MessageEvent<unknown>;
-      if (isReply(data)) settle(data);
-    });
-    // The worker failed as a whole (e.g. it could not load): whatever it was reading fails too.
-    spawned.addEventListener("error", () => {
-      const current = pending.get();
-      stop();
-      if (current) settle({ id: current.id, error: "the PDF worker failed", failed: true });
-    });
-    worker.set(spawned);
-    return spawned;
-  };
-
-  const ask = (data: Uint8Array, maxLength: number): Promise<PdfReply> =>
-    new Promise((resolve) => {
-      const id = nextId.get();
-      nextId.set(id + 1);
-      const timer = setTimeout(() => {
-        // A worker stuck on a file would hold up every PDF after it.
-        stop();
-        settle({ id, error: `no answer after ${timeoutMs} ms` });
-      }, timeoutMs);
-      pending.set({
-        id,
-        settle: (reply) => {
-          clearTimeout(timer);
-          resolve(reply);
-        },
+  const start = (): Running => {
+    const worker = spawn();
+    const ready = new Promise<void>((resolve, reject) => {
+      worker.addEventListener("message", (event) => {
+        const data = (event as MessageEvent<PdfMessage>).data;
+        if ("ready" in data) resolve();
+        else if (data.id === pending.get()?.id) pending.get()?.resolve(data);
       });
-      // The worker takes over the buffer it is sent: send it a copy.
-      const copy = data.slice();
-      started().postMessage({ id, data: copy, maxLength }, [copy.buffer]);
+      // The worker failed as a whole (e.g. it could not load): whatever it was reading fails too.
+      worker.addEventListener("error", () => {
+        const current = pending.get();
+        stop();
+        reject(new Error(WORKER_FAILED));
+        current?.reject(new Error(WORKER_FAILED));
+      });
     });
+    ready.catch(() => undefined);
+    const started = { worker, ready };
+    running.set(started);
+    return started;
+  };
 
-  const readOne = async (data: Uint8Array, maxLength: number): Promise<string> => {
+  /** The worker's reply for `data`: it has `timeoutMs` once it is ready. */
+  const ask = async (data: Uint8Array, maxLength: number, signal: AbortSignal | undefined): Promise<PdfReply> => {
+    const { worker, ready } = running.get() ?? start();
+    await abortable(ready, signal);
+    const id = nextId.get();
+    nextId.set(id + 1);
+    const reply = new Promise<PdfReply>((resolve, reject) => {
+      pending.set({ id, resolve, reject });
+    });
+    // The worker takes over the buffer it is sent: send it a copy.
+    const copy = data.slice();
+    worker.postMessage({ id, data: copy, maxLength }, [copy.buffer]);
+    try {
+      return await withTimeout(reply, timeoutMs);
+    } catch (error) {
+      if (!isTimeout(error)) throw error;
+      // A worker stuck on a file would hold up every PDF after it.
+      stop();
+      return { id, error: String(error) };
+    } finally {
+      pending.set(null);
+    }
+  };
+
+  const readOne = async (data: Uint8Array, maxLength: number, signal: AbortSignal | undefined): Promise<string> => {
+    signal?.throwIfAborted();
     clearTimeout(idleTimer.get());
-    const reply = await ask(data, maxLength);
-    idleTimer.set(setTimeout(stop, idleMs));
-    if ("text" in reply) return reply.text;
-    if (reply.failed) throw new Error(reply.error);
-    log("[good-search] could not read a PDF attachment:", reply.error);
-    return "";
+    try {
+      const reply = await ask(data, maxLength, signal);
+      if ("text" in reply) return reply.text;
+      log("[good-search] could not read a PDF attachment:", reply.error);
+      return "";
+    } finally {
+      idleTimer.set(setTimeout(stop, idleMs));
+    }
   };
 
   return {
-    text: (data, maxLength) => queue(() => readOne(data, maxLength)),
+    text: (data, maxLength, signal) => queue(() => readOne(data, maxLength, signal)),
   };
 };

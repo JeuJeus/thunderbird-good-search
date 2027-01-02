@@ -8,6 +8,7 @@
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, watch } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { copyVendored } from "./vendor.ts";
 
 const root = join(import.meta.dirname, "..");
 const src = join(root, "src");
@@ -16,9 +17,6 @@ const build = join(root, "build");
 /** Everything in src/ that is not TypeScript (or types for it) ships as it is. */
 const isStatic = (path: string): boolean =>
   !path.endsWith(".ts") && !path.endsWith(".d.mts") && !path.split(/[\\/]/).some((part) => part.startsWith("."));
-
-/** pdf.js, unchanged from its npm release, to read PDF attachments (src/background/pdf-text.ts). */
-const PDFJS_FILES: readonly string[] = ["build/pdf.min.mjs", "build/pdf.worker.min.mjs", "LICENSE"];
 
 /** Copy one static file to build/, or remove it there if it is gone from src/. */
 const sync = (path: string): void => {
@@ -35,13 +33,7 @@ const sync = (path: string): void => {
 
 rmSync(build, { force: true, recursive: true });
 cpSync(src, build, { recursive: true, filter: (path) => path === src || isStatic(relative(src, path)) });
-mkdirSync(join(build, "vendor", "pdfjs"), { recursive: true });
-for (const file of PDFJS_FILES) {
-  cpSync(
-    join(root, "node_modules", "pdfjs-dist", file),
-    join(build, "vendor", "pdfjs", file.split("/").at(-1) ?? file),
-  );
-}
+copyVendored(build);
 
 watch(src, { recursive: true }, (_event, path) => {
   if (path && isStatic(path)) sync(path);

@@ -76,7 +76,7 @@ Per account and folder (inherited by subfolders):
 ## Good to know
 
 - **IMAP, News, Exchange:** reading message text downloads messages that are not stored offline, and their PDF attachments. Turn **Text** off for such accounts if that is a problem.
-- **PDF attachments:** up to 3 per message, up to 10 MB each, the first 100 pages. Scans without a text layer (no OCR) and password-protected PDFs are skipped. Text stored before PDFs were read is read again once, only for messages with a PDF attached.
+- **PDF attachments:** up to 3 per message, up to 5 MB each, the first 100 pages. Scans without a text layer (no OCR) and password-protected PDFs are skipped. Text stored before PDFs were read is read again once, only for messages with a PDF attached.
 - **First start:** the first index takes seconds to build. Both indexes are kept across restarts: search works at once, while the header index is refreshed in the background and only new mail is read again.
 - **Encrypted mail** (OpenPGP, S/MIME) is found by its headers only: its text is never decrypted, read or stored, and `has:attachment` does not see its files.
 - More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).

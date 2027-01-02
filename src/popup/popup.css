@@ -262,19 +262,26 @@ kbd {
   border-radius: 3px;
 }
 /*
- * One row, whatever the width: the status and the links always show in full,
- * and when space runs short the key hints are cut.
+ * One row, whatever the width: the links always show in full. The key hints
+ * take the space left over (their basis is 0), so when it runs short they go
+ * first, and only then the status is cut.
  */
 footer > * {
   flex: none;
   white-space: nowrap;
 }
+#status,
 .hints {
-  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-left: auto;
+}
+#status {
+  flex: 0 1 auto;
+}
+.hints {
+  flex: 1 1 0;
+  text-align: right;
 }
 /* The footer's links, set apart from the key hints. */
 .links {

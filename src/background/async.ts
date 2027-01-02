@@ -9,18 +9,42 @@ export const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
-/** `promise`, or a rejection once `ms` have passed without an answer. The work itself is not cancelled. */
+/** Whether `error` is the rejection of withTimeout(). */
+export const isTimeout = (error: unknown): boolean => error instanceof Error && error.name === "TimeoutError";
+
+/**
+ * `promise`, or a rejection once `ms` have passed without an answer (an Error
+ * named "TimeoutError", see isTimeout). The work itself is not cancelled.
+ */
 export const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => {
   const timer = cell<ReturnType<typeof setTimeout> | undefined>(undefined);
   const timeout = new Promise<never>((_, reject) => {
     timer.set(
       setTimeout(() => {
-        reject(new Error(`no answer after ${ms} ms`));
+        reject(Object.assign(new Error(`no answer after ${ms} ms`), { name: "TimeoutError" }));
       }, ms),
     );
   });
   return Promise.race([promise, timeout]).finally(() => {
     clearTimeout(timer.get());
+  });
+};
+
+/**
+ * `promise`, or a rejection with the reason of `signal` once it aborts,
+ * whichever comes first. The work itself is not cancelled.
+ */
+export const abortable = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const aborted = (): void => {
+      reject(signal.reason as Error);
+    };
+    if (signal.aborted) aborted();
+    signal.addEventListener("abort", aborted, { once: true });
+    promise.then(resolve, reject).finally(() => {
+      signal.removeEventListener("abort", aborted);
+    });
   });
 };
 

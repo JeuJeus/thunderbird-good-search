@@ -29,16 +29,26 @@ import { snippet, type Snippet } from "../core/snippet.ts";
 import type { HeaderStatus, IndexState, TextStatus } from "../protocol.ts";
 import type { Messenger } from "../thunderbird.ts";
 import { mapLimit, sleep, withTimeout } from "./async.ts";
-import { isPdfName, readMessage, type FileText, type MessageText } from "./body-text.ts";
+import { isPdfName, PDF_BUDGET_MS, readMessage, type MessageText } from "./body-text.ts";
 import { createEmitter } from "./emitter.ts";
 import type { Log } from "./labels.ts";
 import type { IndexChange, MessageIndex } from "./message-index.ts";
 import type { PdfReader } from "./pdf-text.ts";
-import type { BodyText, StoredBody, StoredTokens, Store } from "./store.ts";
+import {
+  MAX_STORED_TEXT,
+  type BodyText,
+  type FileText,
+  type StoredBody,
+  type StoredTokens,
+  type Store,
+} from "./store.ts";
 
-const MAX_STORED_TEXT = 20_000;
 /** Texts kept in memory for snippets, folded for matching: typing on shows mostly the same results. */
 const SNIPPET_CACHE_SIZE = 200;
+/** ...and at most this many characters of them in all, a message's attachments included (~8 MB). */
+const SNIPPET_CACHE_CHARS = 2_000_000;
+/** What an attachment without a name is called in snippets and the preview. */
+const UNNAMED_FILE = "attachment";
 const MS_PER_SECOND = 1000;
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_BATCH_SIZE = 20;
@@ -48,20 +58,23 @@ const SNAPSHOT_DELAY_MS = 3000;
 
 /**
  * Reading one message may hang (e.g. IMAP); give up on it after this long.
- * It covers downloading and reading its PDF attachments (up to 10 s each).
+ * Its PDF attachments get PDF_BUDGET_MS of it: the rest is for the message itself.
  */
-export const READ_TIMEOUT_MS = 60_000;
+const MESSAGE_TIMEOUT_MS = 20_000;
+export const READ_TIMEOUT_MS = PDF_BUDGET_MS + MESSAGE_TIMEOUT_MS;
 
 /**
  * The way texts are read now; rows stored by an older one may be read again.
- * 1: attachment names recorded (rows without a version). 2: PDF attachments read.
+ * 0: stored while a PDF of it could not be read. 1: attachment names recorded
+ * (rows without a version). 2: PDF attachments read.
  */
 export const TEXT_VERSION = 2;
+export const PDFS_UNREAD = 0;
 const FIRST_VERSION = 1;
 
-/** Whether a stored text is to be read again: it has a PDF attached that was not read then. */
+/** Whether a stored text is to be read again: a PDF of it was not read then. */
 const isStale = ({ attachments, version = FIRST_VERSION }: StoredTokens): boolean =>
-  version < TEXT_VERSION && (attachments?.some(isPdfName) ?? false);
+  version === PDFS_UNREAD || (version < TEXT_VERSION && (attachments?.some(isPdfName) ?? false));
 
 /** A stored or freshly read text as the body index takes it. */
 const indexEntry = (row: StoredTokens): IndexEntry =>
@@ -71,25 +84,30 @@ const indexEntry = (row: StoredTokens): IndexEntry =>
 const wordsOf = (text: string, files: readonly FileText[]): readonly string[] =>
   files.length ? [...new Set([text, ...files.map((file) => file.text)].flatMap(tokenize))] : tokenize(text);
 
-interface FoldedText {
+/** One text of a message, folded for matching: its own (no `file`), or an attachment's. */
+interface Section {
   readonly text: string;
   readonly norm: string;
+  /** The attachment's name, as shown. */
+  readonly file?: string;
 }
 
-/** A stored text and its attachments' texts, each with its folded form for matching. */
-interface SnippetText extends FoldedText {
-  readonly files: readonly (FoldedText & { readonly name: string })[];
-}
+/** The texts of a message, its own first. */
+type Sections = readonly Section[];
 
-const folded = ({ text, files = [] }: BodyText): SnippetText => ({
-  text,
-  norm: fold(text),
-  files: files.map((file) => ({ ...file, norm: fold(file.text) })),
-});
+const sectionsOf = ({ text, files = [] }: BodyText): Sections => [
+  { text, norm: fold(text) },
+  ...files.map((file) => ({ text: file.text, norm: fold(file.text), file: file.name || UNNAMED_FILE })),
+];
+
+const lengthOf = (sections: Sections): number => sections.reduce((sum, { text }) => sum + text.length, 0);
 
 /** The texts of a message as the preview shows them: its own, then each file's under its name. */
-const joined = ({ text, files }: SnippetText): string =>
-  [text, ...files.map((file) => `📎 ${file.name}\n${file.text}`)].filter(Boolean).join("\n\n");
+const joined = (sections: Sections): string =>
+  sections
+    .map(({ text, file }) => (file === undefined ? text : `📎 ${file}\n${text}`))
+    .filter(Boolean)
+    .join("\n\n");
 
 /** What the text service needs of the index service (background/service.ts). */
 export interface HeaderService {
@@ -216,7 +234,7 @@ export const createBodyService = ({
   index = createBodyIndex(),
   readsText = () => true,
   pdf,
-  extract = (id) => readMessage(api, id, pdf),
+  extract = (id) => readMessage(api, id, { pdf }),
   concurrency = DEFAULT_CONCURRENCY,
   batchSize = DEFAULT_BATCH_SIZE,
   pauseMs = DEFAULT_PAUSE_MS,
@@ -237,28 +255,39 @@ export const createBodyService = ({
   let fullCleanUp = true;
 
   // Message-ID -> text, least recently used first.
-  const snippetTexts = new Map<string, SnippetText>();
-  const forgetTexts = (keys: readonly string[]): void => {
-    keys.forEach((key) => snippetTexts.delete(key));
-  };
-  const rememberText = (key: string, entry: SnippetText): void => {
+  const snippetTexts = new Map<string, Sections>();
+  let cachedChars = 0;
+  const forget = (key: string): void => {
+    const entry = snippetTexts.get(key);
+    if (!entry) return;
+    cachedChars -= lengthOf(entry);
     snippetTexts.delete(key);
+  };
+  const forgetTexts = (keys: readonly string[]): void => {
+    keys.forEach(forget);
+  };
+  const rememberText = (key: string, entry: Sections): void => {
+    forget(key);
     snippetTexts.set(key, entry);
-    const oldest = snippetTexts.keys().next();
-    if (snippetTexts.size > SNIPPET_CACHE_SIZE && !oldest.done) snippetTexts.delete(oldest.value);
+    cachedChars += lengthOf(entry);
+    // Drop the least recently used, but never the one just asked for.
+    for (const oldest of snippetTexts.keys()) {
+      if (oldest === key || (snippetTexts.size <= SNIPPET_CACHE_SIZE && cachedChars <= SNIPPET_CACHE_CHARS)) break;
+      forget(oldest);
+    }
   };
 
   /** The texts of `keys` that are stored. */
-  const textsOf = async (keys: readonly string[]): Promise<ReadonlyMap<string, SnippetText>> => {
+  const textsOf = async (keys: readonly string[]): Promise<ReadonlyMap<string, Sections>> => {
     const missing = keys.filter((key) => !snippetTexts.has(key));
     const loaded = missing.length ? await store.getBodyTexts(missing) : new Map<string, BodyText>();
-    const textOf = (key: string): SnippetText | null => {
+    const textOf = (key: string): Sections | null => {
       const cached = snippetTexts.get(key);
       if (cached) return cached;
       const stored = loaded.get(key);
-      return stored === undefined ? null : folded(stored);
+      return stored === undefined ? null : sectionsOf(stored);
     };
-    const texts = new Map<string, SnippetText>();
+    const texts = new Map<string, Sections>();
     for (const key of keys) {
       const entry = textOf(key);
       if (!entry) continue;
@@ -361,11 +390,12 @@ export const createBodyService = ({
 
   const read = async (record: MessageRecord): Promise<StoredBody | null> => {
     try {
-      const { text: full, attachments, files = [] } = await withTimeout(extract(record.id), readTimeoutMs);
+      const { text: full, attachments, files, incomplete } = await withTimeout(extract(record.id), readTimeoutMs);
       const text = full.slice(0, MAX_STORED_TEXT);
-      const kept = files.map((file) => ({ ...file, text: file.text.slice(0, MAX_STORED_TEXT) }));
-      const body = { key: keyOf(record), tokens: wordsOf(text, kept), text, attachments, version: TEXT_VERSION };
-      return kept.length ? { ...body, files: kept } : body;
+      // Stored all the same, to be read again next session for the PDFs missed.
+      if (incomplete) failed.add(record.id);
+      const version = incomplete ? PDFS_UNREAD : TEXT_VERSION;
+      return { key: keyOf(record), tokens: wordsOf(text, files), text, files, attachments, version };
     } catch (error) {
       failed.add(record.id);
       // Another message with the same Message-ID may still be readable.
@@ -526,10 +556,9 @@ export const createBodyService = ({
     },
 
     async storedText(key) {
-      const entry = (await textsOf([key])).get(key);
-      if (!entry) return null;
-      const truncated = [entry, ...entry.files].some(({ text }) => text.length >= MAX_STORED_TEXT);
-      return { text: joined(entry), truncated };
+      const sections = (await textsOf([key])).get(key);
+      if (!sections) return null;
+      return { text: joined(sections), truncated: sections.some(({ text }) => text.length >= MAX_STORED_TEXT) };
     },
 
     async phraseMisses(results) {
@@ -537,10 +566,9 @@ export const createBodyService = ({
       if (checked.length === 0) return new Set();
       const texts = await textsOf([...new Set(checked.map((result) => keyOf(result.record)))]);
       const misses = ({ record, bodyPhrases }: SearchResult): boolean => {
-        const entry = texts.get(keyOf(record));
-        if (entry === undefined) return false;
+        const sections = texts.get(keyOf(record));
+        if (sections === undefined) return false;
         // Each phrase within one text: the message's or an attachment's.
-        const sections = [entry, ...entry.files];
         return !bodyPhrases.every((phrase) => sections.some(({ norm }) => hasPhrase(norm, phrase)));
       };
       return new Set(checked.filter(misses).map(({ record }) => record.id));
@@ -552,13 +580,9 @@ export const createBodyService = ({
       const texts = await textsOf([...new Set(matched.map((result) => keyOf(result.record)))]);
       // From the message text if a term matches there, else from the first attachment one does.
       const snippetOf = ({ record, bodyTerms }: SearchResult): Snippet | null => {
-        const entry = texts.get(keyOf(record));
-        if (!entry) return null;
-        const own = snippet(entry.text, bodyTerms, undefined, entry.norm);
-        if (own) return own;
-        for (const file of entry.files) {
-          const found = snippet(file.text, bodyTerms, undefined, file.norm);
-          if (found) return { ...found, file: file.name };
+        for (const { text, norm, file } of texts.get(keyOf(record)) ?? []) {
+          const found = snippet(text, bodyTerms, undefined, norm);
+          if (found) return file === undefined ? found : { ...found, file };
         }
         return null;
       };

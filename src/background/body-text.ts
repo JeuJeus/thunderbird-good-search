@@ -8,11 +8,16 @@
 // message that still looks encrypted yields no text at all.
 //
 // PDF attachments are downloaded and read too (pdf-text.ts), if a reader for
-// them is given: small ones, a few per message.
+// them is given: small ones, a few per message, within a time budget. Reading
+// them is best effort: a PDF that cannot be downloaded or read now (or in
+// time) leaves the message `incomplete`, to be tried again later, but its own
+// text is read all the same.
 
 import { cell } from "../core/cell.ts";
 import type { MessagePart, Messenger } from "../thunderbird.ts";
+import { abortable } from "./async.ts";
 import type { PdfReader } from "./pdf-text.ts";
+import { MAX_STORED_TEXT, type FileText } from "./store.ts";
 
 const PLAIN = "text/plain";
 const CONVERTIBLE: ReadonlySet<string> = new Set(["text/html", "text/enriched", "text/richtext"]);
@@ -34,18 +39,33 @@ const ENCRYPTED_TYPES: ReadonlySet<string> = new Set([
 /** Inline PGP: an encrypted block inside a plain text part. */
 const PGP_ARMOR = "-----BEGIN PGP MESSAGE-----";
 
-/** PDF attachments larger than this are not read: downloading them costs too much. */
-export const MAX_PDF_BYTES = 10_485_760; // 10 MiB
+/**
+ * PDF attachments larger than this, or of unknown size, are not read:
+ * downloading them costs too much, and text rarely needs more.
+ */
+export const MAX_PDF_BYTES = 5_242_880; // 5 MiB
 /** At most this many PDF attachments of a message are read. */
 export const MAX_PDFS_PER_MESSAGE = 3;
-/** Each attachment's text is cut to this many characters, like the message text (body-service.ts). */
-export const MAX_FILE_TEXT = 20_000;
+/**
+ * Reading the PDFs of one message gives up after this long, waiting for its
+ * turn included (messages are read a few at a time, their PDFs one by one).
+ */
+export const PDF_BUDGET_MS = 40_000;
+/** Characters that turn the direction of text around: a file name could pass for another with them. */
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
 const PDF = "application/pdf";
 /** Types PDFs are often sent as, where only the name tells. */
 const GENERIC_TYPES: ReadonlySet<string> = new Set(["", "application/octet-stream", "application/x-pdf"]);
 
-/** Whether a file name looks like a PDF's: stored texts from before PDFs were read are read again if so. */
+/**
+ * Whether a file name looks like a PDF's: stored texts from before PDFs were
+ * read are read again if so. Only names are stored, so a PDF sent without
+ * ".pdf" in its name is not read again.
+ */
 export const isPdfName = (name: string): boolean => /\.pdf$/i.test(name.trim());
+
+/** An attachment's file name, as shown and indexed. */
+const nameOf = (part: MessagePart): string => (part.name ?? "").replace(BIDI_CONTROLS, "");
 
 const typeOf = (part: MessagePart): string => (part.contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 const header = (part: MessagePart, name: string): string => (part.headers?.[name]?.[0] ?? "").toLowerCase();
@@ -95,48 +115,76 @@ const walk = (part: MessagePart): Found => {
   return typeof part.body === "string" ? { texts: [{ ...part, body: part.body }], attachments: [] } : NOTHING;
 };
 
-/** The text of an attached file, and its name. */
-export interface FileText {
-  readonly name: string;
-  readonly text: string;
-}
-
 export interface MessageText {
   readonly text: string;
   readonly attachments: readonly string[];
-  /** The texts of the attachments that have one to read (PDFs); missing if none was read. */
-  readonly files?: readonly FileText[];
+  /** The texts of the attachments that have one to read (PDFs). */
+  readonly files: readonly FileText[];
+  /** A PDF could not be read now, or in time: read the message again later. */
+  readonly incomplete?: true;
   readonly encrypted?: true;
+}
+
+export interface ReadOptions {
+  /** Reads the text of PDF attachments; without one they are not read. */
+  readonly pdf?: PdfReader | undefined;
+  readonly pdfBudgetMs?: number;
 }
 
 type ReadApi = Pick<Messenger, "messages" | "messengerUtilities">;
 
-/** The PDF attachments worth reading: small enough (as far as Thunderbird says), a few. */
-const pdfsOf = (attachments: readonly MessagePart[]): readonly (MessagePart & { readonly partName: string })[] =>
+type PdfPart = MessagePart & { readonly partName: string; readonly size: number };
+
+/** The PDF attachments worth reading: of a known size small enough, a few. */
+const pdfsOf = (attachments: readonly MessagePart[]): readonly PdfPart[] =>
   attachments
-    .filter((part): part is MessagePart & { readonly partName: string } => Boolean(part.partName) && isPdf(part))
-    .filter((part) => (part.size ?? 0) <= MAX_PDF_BYTES)
+    .filter(
+      (part): part is PdfPart =>
+        Boolean(part.partName) && isPdf(part) && part.size !== undefined && part.size <= MAX_PDF_BYTES,
+    )
     .slice(0, MAX_PDFS_PER_MESSAGE);
 
+interface PdfTexts {
+  readonly files: readonly FileText[];
+  readonly incomplete: boolean;
+}
+
+/** The text of one PDF attachment ("" for none), once downloaded, unless `signal` aborts first. */
+const readPdf = async (
+  api: ReadApi,
+  pdf: PdfReader,
+  messageId: number,
+  { part, signal }: { readonly part: PdfPart; readonly signal: AbortSignal },
+): Promise<string> => {
+  const file = await abortable(api.messages.getAttachmentFile(messageId, part.partName), signal);
+  if (file.size > MAX_PDF_BYTES) return "";
+  const data = new Uint8Array(await abortable(file.arrayBuffer(), signal));
+  return abortable(pdf.text(data, MAX_STORED_TEXT, signal), signal);
+};
+
 /**
- * The texts of the PDF attachments of message `messageId`, those with text.
- * A failed download fails the read (it may work later); a file that cannot be
- * read yields no text (it would not work later either).
+ * The texts of the PDF attachments of message `messageId`, those with text,
+ * and whether one could not be read: not downloaded, the worker failed, or out
+ * of time. A file that cannot be read at all (broken, a password) has no text
+ * and is not tried again.
  */
 const readPdfs = async (
   api: ReadApi,
   pdf: PdfReader,
   messageId: number,
-  attachments: readonly MessagePart[],
-): Promise<readonly FileText[]> => {
+  { parts, budgetMs }: { readonly parts: readonly MessagePart[]; readonly budgetMs: number },
+): Promise<PdfTexts> => {
+  const signal = AbortSignal.timeout(budgetMs);
   const files = cell<readonly FileText[]>([]);
-  for (const part of pdfsOf(attachments)) {
-    const file = await api.messages.getAttachmentFile(messageId, part.partName);
-    if (file.size > MAX_PDF_BYTES) continue;
-    const text = await pdf.text(new Uint8Array(await file.arrayBuffer()), MAX_FILE_TEXT);
-    if (text) files.update((list) => [...list, { name: part.name ?? "", text }]);
+  const incomplete = cell(false);
+  for (const part of pdfsOf(parts)) {
+    const text = await readPdf(api, pdf, messageId, { part, signal }).catch(() => {
+      incomplete.set(true);
+      return "";
+    });
+    if (text) files.update((list) => [...list, { name: nameOf(part), text }]);
   }
-  return files.get();
+  return { files: files.get(), incomplete: incomplete.get() };
 };
 
 /**
@@ -145,13 +193,17 @@ const readPdfs = async (
  * of its attachments ("" for an unnamed one), and with a `pdf` reader the
  * texts of its PDF attachments. An encrypted message has no text and, as they
  * cannot be seen without decrypting it, no attachments:
- * `{text: "", attachments: [], encrypted: true}`.
+ * `{text: "", attachments: [], files: [], encrypted: true}`.
  */
-export const readMessage = async (api: ReadApi, messageId: number, pdf?: PdfReader): Promise<MessageText> => {
+export const readMessage = async (
+  api: ReadApi,
+  messageId: number,
+  { pdf, pdfBudgetMs = PDF_BUDGET_MS }: ReadOptions = {},
+): Promise<MessageText> => {
   const root = await api.messages.getFull(messageId, { decrypt: false });
-  if (isEncrypted(root)) return { text: "", attachments: [], encrypted: true };
+  if (isEncrypted(root)) return { text: "", attachments: [], files: [], encrypted: true };
   const { texts, attachments: parts } = walk(root);
-  const attachments = parts.map((part) => part.name ?? "");
+  const attachments = parts.map(nameOf);
   const bodyOf = (part: { readonly body: string }): string => part.body.slice(0, MAX_PART_LENGTH);
   const plain = texts.filter((part) => typeOf(part) === PLAIN).map(bodyOf);
   const contents = plain.length
@@ -162,6 +214,7 @@ export const readMessage = async (api: ReadApi, messageId: number, pdf?: PdfRead
           .map((part) => api.messengerUtilities.convertToPlainText(bodyOf(part))),
       );
   const text = contents.join("\n").replace(/\s+/g, " ").trim();
-  const files = pdf ? await readPdfs(api, pdf, messageId, parts) : [];
-  return files.length ? { text, attachments, files } : { text, attachments };
+  if (!pdf) return { text, attachments, files: [] };
+  const { files, incomplete } = await readPdfs(api, pdf, messageId, { parts, budgetMs: pdfBudgetMs });
+  return incomplete ? { text, attachments, files, incomplete } : { text, attachments, files };
 };
