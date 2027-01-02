@@ -3,9 +3,9 @@
 // What the popup and the background script say to each other over the
 // "search" port (background/endpoint.ts), and the indexing status they share.
 
-import type { Highlighted } from "./core/display.ts";
 import type { MessageRecord } from "./core/record.ts";
 import type { Highlights } from "./core/search.ts";
+import type { Snippet } from "./core/snippet.ts";
 import type { Sort } from "./core/sort.ts";
 import type { Suggestion } from "./core/suggest.ts";
 
@@ -30,11 +30,11 @@ export interface Status extends HeaderStatus {
   readonly text?: TextStatus;
 }
 
-/** A search result as the popup shows it: `snippet` is there when terms matched in the message text. */
+/** A search result as the popup shows it: `snippet` is there when terms matched in the message text or an attachment's. */
 export interface ResultItem {
   readonly record: MessageRecord;
   readonly highlights: Highlights;
-  readonly snippet?: Highlighted;
+  readonly snippet?: Snippet;
 }
 
 /** popup → background */

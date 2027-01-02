@@ -93,6 +93,9 @@ const QUERIES: readonly (readonly [string, readonly string[]])[] = [
   ["-invoice is:read", [REPORT, GREETINGS, TRAVEL]],
   ["pdf", [CONTRACT]],
   ["contract.pdf", [CONTRACT]],
+  // Words only the text of the attached PDF has.
+  ["flywheel", [CONTRACT]],
+  ['"flywheel warranty"', [CONTRACT]],
 ];
 
 // --- running Thunderbird ----------------------------------------------------------

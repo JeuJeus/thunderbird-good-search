@@ -5,10 +5,10 @@
 // `snapshot`: like the real store, writing texts deletes it.
 
 import type { MessageRecord } from "../../src/core/record.ts";
-import type { SessionMarker, Store, StoredTokens } from "../../src/background/store.ts";
+import type { BodyText, SessionMarker, Store, StoredTokens } from "../../src/background/store.ts";
 
 /** A stored text; texts stored before attachments were recorded lack them. */
-export type FakeBody = StoredTokens & { readonly text: string };
+export type FakeBody = StoredTokens & BodyText;
 
 export interface FakeStore extends Store {
   readonly data: Map<number, MessageRecord>;
@@ -45,10 +45,11 @@ export const fakeStore = (
       return Promise.resolve(true);
     },
     async *loadBodyTokens(batchSize = DEFAULT_TOKEN_BATCH) {
-      const all = [...bodies.values()].map(({ key, tokens, attachments }) => ({
+      const all = [...bodies.values()].map(({ key, tokens, attachments, version }) => ({
         key,
         tokens: [...tokens],
         attachments,
+        version,
       }));
       for (let i = 0; i < all.length; i += batchSize) {
         await Promise.resolve();
@@ -70,7 +71,7 @@ export const fakeStore = (
         new Map(
           keys.flatMap((key) => {
             const body = bodies.get(key);
-            return body ? [[key, body.text] as const] : [];
+            return body ? [[key, { text: body.text, files: body.files }] as const] : [];
           }),
         ),
       ),

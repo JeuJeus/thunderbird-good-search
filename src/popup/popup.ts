@@ -11,9 +11,9 @@ import {
   accountColors,
   formatDate,
   formatDateTime,
-  type Highlighted,
 } from "../core/display.ts";
 import { TAG_SEPARATOR, type MessageRecord } from "../core/record.ts";
+import type { Snippet } from "../core/snippet.ts";
 import {
   SETTINGS_KEY,
   SHOW_SECTION_KEY,
@@ -174,8 +174,16 @@ const metaParts = ({ record, highlights }: ResultItem): readonly (Node | string)
   ];
 };
 
-const snippetLine = (snippet: Highlighted | undefined): readonly HTMLDivElement[] =>
-  snippet ? [el("div", "line", [el("span", "snippet", highlighted(snippet.text, snippet.positions))])] : [];
+/** The snippet of a result, after the name of the attachment it is from, if it is from one. */
+const snippetLine = (snippet: Snippet | undefined): readonly HTMLDivElement[] =>
+  snippet
+    ? [
+        el("div", "line", [
+          ...(snippet.file === undefined ? [] : [el("span", "snippet-file", [`📎 ${snippet.file || "attachment"}`])]),
+          el("span", "snippet", highlighted(snippet.text, snippet.positions)),
+        ]),
+      ]
+    : [];
 
 const resultRow = (hit: ResultItem, index: number, now: number): HTMLLIElement => {
   const { record, highlights, snippet } = hit;

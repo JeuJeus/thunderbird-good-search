@@ -7,7 +7,9 @@
 // Message text is kept apart, keyed by the Message-ID header, so it outlives
 // the session: `bodyTokens` holds each message's words and attachment names
 // (loaded at start-up to build the body index), `bodyTexts` its text (read
-// only for snippets). Rows stored before attachments were recorded lack them.
+// only for snippets), with the texts of its PDF attachments. Rows stored
+// before attachments were recorded lack them; `version` tells which way of
+// reading stored a row (see TEXT_VERSION in body-service.ts).
 // `bodySnapshot` holds the body index built from them, to load instead of
 // rebuilding it. Every write of texts deletes it in the same transaction, so a
 // snapshot there always matches the texts.
@@ -16,6 +18,7 @@ import { cell } from "../core/cell.ts";
 import type { MessageRecord } from "../core/record.ts";
 import type { StorageArea } from "../thunderbird.ts";
 import { foldSharpS } from "../core/normalize.ts";
+import type { FileText } from "./body-text.ts";
 
 const DB_NAME = "good-search";
 // Version 3 drops the texts stored before: they may hold the decrypted text of
@@ -38,14 +41,22 @@ export interface StoredTokens {
   readonly key: string;
   readonly tokens: readonly string[];
   readonly attachments?: readonly string[] | undefined;
+  /** The way of reading that stored it; missing in rows stored before versions were recorded. */
+  readonly version?: number | undefined;
+}
+
+/** A stored message text, and the texts of its attachments (see MessageText in body-text.ts). */
+export interface BodyText {
+  readonly text: string;
+  readonly files?: readonly FileText[] | undefined;
 }
 
 /** A freshly read message text, as it is stored. */
-export interface StoredBody {
+export interface StoredBody extends BodyText {
   readonly key: string;
   readonly tokens: readonly string[];
-  readonly text: string;
   readonly attachments: readonly string[];
+  readonly version: number;
 }
 
 export interface Store {
@@ -64,7 +75,7 @@ export interface Store {
   readonly putBodies: (bodies: readonly StoredBody[]) => Promise<void>;
   readonly deleteBodies: (keys: readonly string[]) => Promise<void>;
   /** The stored texts of the keys that have one. */
-  readonly getBodyTexts: (keys: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+  readonly getBodyTexts: (keys: readonly string[]) => Promise<ReadonlyMap<string, BodyText>>;
   /** The stored snapshot of the body index, if there is one: whatever was stored. */
   readonly loadBodySnapshot: () => Promise<unknown>;
   /**
@@ -86,6 +97,7 @@ interface TokenRow {
   readonly key: string;
   readonly tokens?: string;
   readonly attachments?: readonly string[];
+  readonly version?: number;
 }
 
 /**
@@ -99,9 +111,8 @@ export const storedWords = (tokens: string | undefined): readonly string[] => {
   return folded === tokens ? tokens.split(" ") : [...new Set(folded.split(" "))];
 };
 
-interface TextRow {
+interface TextRow extends BodyText {
   readonly key: string;
-  readonly text: string;
 }
 
 const promised = <T>(request: IDBRequest<T>): Promise<T> =>
@@ -207,10 +218,11 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
     const rows = (await request(BODY_TOKENS, "readonly", (store) => store.getAll(range, batchSize))) as TokenRow[];
     const last = rows.at(-1);
     if (!last) return;
-    yield rows.map(({ key, tokens, attachments }) => ({
+    yield rows.map(({ key, tokens, attachments, version }) => ({
       key,
       tokens: storedWords(tokens),
       attachments,
+      version,
     }));
     if (rows.length === batchSize) yield* tokenBatches(batchSize, last.key);
   };
@@ -244,9 +256,9 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
     loadBodyTokens: (batchSize = DEFAULT_TOKEN_BATCH) => tokenBatches(batchSize),
     putBodies: (list) =>
       writeBodies((tokens, texts) => {
-        list.forEach(({ key, tokens: words, text, attachments }) => {
-          tokens.put({ key, tokens: words.join(" "), attachments });
-          texts.put({ key, text });
+        list.forEach(({ key, tokens: words, text, files, attachments, version }) => {
+          tokens.put({ key, tokens: words.join(" "), attachments, version });
+          texts.put(files?.length ? { key, text, files } : { key, text });
         });
       }),
     deleteBodies: (keys) =>
@@ -272,7 +284,9 @@ export const createIdbStore = (indexedDB: IDBFactory = globalThis.indexedDB): St
       const store = tx.objectStore(BODY_TEXTS);
       const rows = Promise.all(keys.map((key) => promised(store.get(key) as IDBRequest<TextRow | undefined>)));
       await committed(tx);
-      return new Map((await rows).filter((row) => row !== undefined).map(({ key, text }) => [key, text]));
+      return new Map(
+        (await rows).filter((row) => row !== undefined).map(({ key, text, files }) => [key, { text, files }]),
+      );
     },
   };
 };

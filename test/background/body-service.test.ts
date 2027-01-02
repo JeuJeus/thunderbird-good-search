@@ -1,14 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBodyService, type BodyService, type BodyServiceOptions } from "../../src/background/body-service.ts";
+import {
+  createBodyService,
+  TEXT_VERSION,
+  type BodyService,
+  type BodyServiceOptions,
+} from "../../src/background/body-service.ts";
 import { createMessageIndex, type MessageIndex } from "../../src/background/message-index.ts";
 import { createIndexService, type IndexService } from "../../src/background/service.ts";
 import { cell } from "../../src/core/cell.ts";
 import { search, type SearchResult } from "../../src/core/search.ts";
 import { parseQuery } from "../../src/core/query.ts";
 import { toRecord } from "../../src/core/record.ts";
+import { tokenize } from "../../src/core/body-index.ts";
 import { fakeApi, folder, header, type FakeApi, type FakeMessage } from "../fakes/thunderbird.ts";
 import { fakeStore, fakeSession, type FakeStore } from "../fakes/store.ts";
+import { fakePdfReader } from "../fakes/pdf.ts";
 import { must } from "../fakes/records.ts";
 import { recorder } from "../fakes/recorder.ts";
 
@@ -394,7 +401,9 @@ test("once reading stops, the text index is stored, and the next start loads it 
 test("a text written after the snapshot deletes it, so the next start rebuilds from the stored words", async () => {
   const first = await setup({ mail: [header(1, inbox, { body: "radon" })] });
   await tick();
-  await first.store.putBodies([{ key: "9@example.com", tokens: ["zebra"], text: "zebra", attachments: [] }]);
+  await first.store.putBodies([
+    { key: "9@example.com", tokens: ["zebra"], text: "zebra", attachments: [], version: TEXT_VERSION },
+  ]);
   assert.equal(first.store.snapshot(), undefined);
 
   const { store, loads } = countingStore(first.store);
@@ -451,4 +460,85 @@ test("a carried-over record's text is read only once its fresh record arrives", 
   await bodies.refilter();
   await bodies.idle();
   assert.deepEqual(api.textRequests, [1]);
+});
+
+const withPdf = (extra: Partial<FakeMessage> = {}): FakeMessage =>
+  header(1, inbox, {
+    body: "Hi Anna, see the attached offer",
+    attachments: ["offer.pdf"],
+    files: { "offer.pdf": "Quote for the Radon Regard, delivered in March" },
+    ...extra,
+  });
+
+test("the text of PDF attachments is found, and its snippet names the file", async () => {
+  const env = await setup({ mail: [withPdf(), header(2, inbox, { body: "radon alone" })], pdf: fakePdfReader() });
+  assert.deepEqual(find(env, "regard march"), [1]);
+  const snippets = await env.bodies.snippets(resultsFor(env, "radon"));
+  assert.deepEqual(must(snippets.get(1)), {
+    text: "Quote for the Radon Regard, delivered in March",
+    positions: [14, 15, 16, 17, 18],
+    file: "offer.pdf",
+  });
+  assert.equal(must(snippets.get(2)).file, undefined, "a match in the message text is shown from there");
+  const own = await env.bodies.snippets(resultsFor(env, "attached radon"));
+  assert.equal(must(own.get(1)).file, undefined, "the message text comes first");
+});
+
+test("a phrase is found within one text, the message's or an attachment's", async () => {
+  const env = await setup({ mail: [withPdf()], pdf: fakePdfReader() });
+  const misses = (q: string) => env.bodies.phraseMisses(resultsFor(env, q));
+  assert.deepEqual([...(await misses('"radon regard"'))], []);
+  assert.deepEqual([...(await misses('"offer quote"'))], [1], "the words are in two texts");
+});
+
+test("storedText shows the texts of the attachments after the message's", async () => {
+  const env = await setup({ mail: [withPdf()], pdf: fakePdfReader() });
+  assert.deepEqual(await env.bodies.storedText("1@example.com"), {
+    text: "Hi Anna, see the attached offer\n\n📎 offer.pdf\nQuote for the Radon Regard, delivered in March",
+    truncated: false,
+  });
+});
+
+test("without a PDF reader the attachments are not read", async () => {
+  const env = await setup({ mail: [withPdf()] });
+  assert.deepEqual(env.api.fileRequests, []);
+  assert.deepEqual(find(env, "regard"), []);
+  assert.deepEqual(find(env, "offer"), [1]);
+});
+
+test("texts stored before PDFs were read are read again if a PDF is attached, the others not", async () => {
+  const store = fakeStore([], {}, [
+    { key: "1@example.com", tokens: tokenize("see the attached offer"), text: "old", attachments: ["offer.pdf"] },
+    { key: "2@example.com", tokens: ["photo"], text: "photo", attachments: ["photo.jpg"] },
+    {
+      key: "3@example.com",
+      tokens: ["done"],
+      text: "done",
+      attachments: ["done.pdf"],
+      version: TEXT_VERSION,
+    },
+  ]);
+  const mail = [
+    withPdf(),
+    header(2, inbox, { body: "photo", attachments: ["photo.jpg"] }),
+    header(3, inbox, { body: "done", attachments: ["done.pdf"], files: { "done.pdf": "zebra" } }),
+  ];
+  const env = await setup({ mail, store, pdf: fakePdfReader() });
+  assert.deepEqual(env.api.textRequests, [1]);
+  assert.deepEqual(find(env, "regard"), [1]);
+  assert.equal(must(env.store.bodies.get("1@example.com")).version, TEXT_VERSION);
+
+  // Read again, it is not stale any more, also in the stored snapshot.
+  await tick();
+  const again = await setup({ mail, store: env.store, pdf: fakePdfReader() });
+  assert.deepEqual(again.api.textRequests, []);
+  assert.deepEqual(find(again, "regard"), [1]);
+});
+
+test("if the PDF reader fails, the message is not stored, so it is read again later", async () => {
+  const broken = { text: () => Promise.reject(new Error("the PDF worker failed")) };
+  const env = await setup({ mail: [withPdf(), header(2, inbox, { body: "plain" })], pdf: broken });
+  assert.deepEqual([...env.store.bodies.keys()], ["2@example.com"]);
+  const again = await setup({ mail: [withPdf()], store: env.store, pdf: fakePdfReader() });
+  assert.deepEqual(find(again, "regard"), [1]);
 });

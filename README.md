@@ -29,7 +29,7 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 | `to:` `t:`                              | recipients (To, Cc, Bcc)                                         |
 | `subject:` `s:`                         | subject                                                          |
 | `in:` `folder:`                         | account and folder path: `in:work/inbox`                         |
-| `body:` `b:`                            | message text and attachment names only                           |
+| `body:` `b:`                            | message text, attachment names and PDF text only                 |
 | `tag:`                                  | tag name                                                         |
 | `inv*2025` `from:*@example.com` `*gard` | `*` for any text; in the message text within one word            |
 | `-word` `-from:noreply`                 | exclude                                                          |
@@ -40,7 +40,7 @@ Press **Alt+Shift+Space** (in Thunderbird windows, not system-wide; change it un
 
 - Suggestions below the box complete keys and values (senders, folders, tags, dates) as you type.
 - Case and accents are ignored: `muller` finds `Müller`, `strasse` finds `Straße`.
-- Free words need 3+ characters to be looked up in the message text. Attachment names count as message text: `contract.pdf`.
+- Free words need 3+ characters to be looked up in the message text. Attachment names count as message text (`contract.pdf`), and so does the text of PDF attachments: a snippet from one shows 📎 and the file name.
 - Each result shows its account, marked with a color dot per account.
 - Header matches and recent mail rank higher; mail in Trash and Junk (and their subfolders) ranks lower. An empty query lists the newest mail.
 - Sort by best match, newest or oldest first with the menu next to the box; the choice is remembered.
@@ -70,12 +70,13 @@ Open **Settings** in the search window's footer.
 Per account and folder (inherited by subfolders):
 
 - **Search** off: not indexed, never found.
-- **Text** off: found by its headers, but the message text is never read.
+- **Text** off: found by its headers, but the message text and its PDF attachments are never read.
 - Server accounts (IMAP, News, Exchange) are marked while **Text** is on.
 
 ## Good to know
 
-- **IMAP, News, Exchange:** reading message text downloads messages that are not stored offline. Turn **Text** off for such accounts if that is a problem.
+- **IMAP, News, Exchange:** reading message text downloads messages that are not stored offline, and their PDF attachments. Turn **Text** off for such accounts if that is a problem.
+- **PDF attachments:** up to 3 per message, up to 10 MB each, the first 100 pages. Scans without a text layer (no OCR) and password-protected PDFs are skipped. Text stored before PDFs were read is read again once, only for messages with a PDF attached.
 - **First start:** the first index takes seconds to build. Both indexes are kept across restarts: search works at once, while the header index is refreshed in the background and only new mail is read again.
 - **Encrypted mail** (OpenPGP, S/MIME) is found by its headers only: its text is never decrypted, read or stored, and `has:attachment` does not see its files.
 - More limitations and design notes: [THINGS-TO-KNOW.md](THINGS-TO-KNOW.md).
@@ -83,7 +84,7 @@ Per account and folder (inherited by subfolders):
 ## How it works
 
 - The background script crawls every message's headers into an in-memory index and follows Thunderbird's change events.
-- It reads each message's text once, newest first, into a word index. Words, a snapshot of the word index (for a fast start) and the first 20,000 characters (for snippets) are stored locally in the add-on's storage.
+- It reads each message's text once, newest first, into a word index, and the text of its PDF attachments with [pdf.js](https://mozilla.github.io/pdf.js/) in a worker. Words, a snapshot of the word index (for a fast start) and the first 20,000 characters of each text (for snippets) are stored locally in the add-on's storage.
 - Fuzzy matching with a prefilter, top-k selection and incremental narrowing.
 
 ## Development
@@ -100,7 +101,7 @@ npm run screenshot     # -> docs/screenshot-{light,dark}.png, from dummy mail (n
 npm run icons          # -> docs/icon-{32,64,128}.png, from src/icons/ (needs rsvg-convert)
 ```
 
-- Written in strict TypeScript; Node 26+ (current LTS) runs the tests directly, `tsc` compiles `src/` into `build/` (readable JavaScript, nothing bundled or minified).
+- Written in strict TypeScript; Node 26+ (current LTS) runs the tests directly, `tsc` compiles `src/` into `build/` (readable JavaScript, nothing bundled or minified); pdf.js is copied in as released.
 - Lint limits: complexity, magic numbers, short names, and a functional style (no `let`, no mutation); the few modules that change data in place for speed are listed in `eslint.config.ts`.
 - To debug, run `npm run dev`, then **Tools → Developer Tools → Debug Add-ons → Load Temporary Add-on…** and pick `build/manifest.json` (not `src/`: it holds no JavaScript); **Inspect** opens the background console, **Reload** applies a change.
 

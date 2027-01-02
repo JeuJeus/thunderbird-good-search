@@ -8,14 +8,13 @@
 // counts unchecked matches too, so it is only an upper bound (`approximate`).
 
 import { cell } from "../core/cell.ts";
-import type { Highlighted } from "../core/display.ts";
 import type { SearchOutcome, SearchResult } from "../core/search.ts";
 import { normalizeSort, type Sort } from "../core/sort.ts";
 import { createSearchSession, type IndexSnapshot, type SearchSession } from "../core/session.ts";
 import type { BodyIndex } from "../core/body-index.ts";
 import { isCheckablePhrase } from "../core/phrase.ts";
 import type { MessageRecord } from "../core/record.ts";
-import { highlightAll } from "../core/snippet.ts";
+import { highlightAll, type Snippet } from "../core/snippet.ts";
 import type { StoredText } from "./body-service.ts";
 import { parseQuery, searchesText } from "../core/query.ts";
 import { buildVocabulary, suggest, type Vocabulary } from "../core/suggest.ts";
@@ -44,7 +43,7 @@ export interface TextSource {
   readonly index: BodyIndex;
   readonly status: () => TextStatus;
   readonly subscribe: (fn: () => void) => () => void;
-  readonly snippets: (results: readonly SearchResult[]) => Promise<ReadonlyMap<number, Highlighted>>;
+  readonly snippets: (results: readonly SearchResult[]) => Promise<ReadonlyMap<number, Snippet>>;
   readonly phraseMisses: (results: readonly SearchResult[]) => Promise<ReadonlySet<number>>;
   readonly storedText: (key: string) => Promise<StoredText | null>;
 }
@@ -264,8 +263,8 @@ export const createSearchEndpoint = ({
         const request = searchRequest(message);
         const { total, results, approximate } = await searchOnce(session, request);
         const snippets = bodies
-          ? await bodies.snippets(results).catch(() => new Map<number, Highlighted>())
-          : new Map<number, Highlighted>();
+          ? await bodies.snippets(results).catch(() => new Map<number, Snippet>())
+          : new Map<number, Snippet>();
         post({
           type: "results",
           seq: seqOf(message),

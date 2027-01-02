@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readMessage, isAttachment, isEncrypted, MAX_PART_LENGTH } from "../../src/background/body-text.ts";
+import {
+  readMessage,
+  isAttachment,
+  isEncrypted,
+  MAX_PART_LENGTH,
+  MAX_PDF_BYTES,
+  MAX_PDFS_PER_MESSAGE,
+} from "../../src/background/body-text.ts";
+import { cell } from "../../src/core/cell.ts";
+import { fakePdfReader } from "../fakes/pdf.ts";
 import { fakeApi, folder, header, type FakeMessage } from "../fakes/thunderbird.ts";
 
 const inbox = folder("INBOX");
@@ -89,4 +98,81 @@ test("isEncrypted: Thunderbird's decryption status, encrypted MIME types, or an 
     }),
     true,
   );
+});
+
+const withPdfs = async (extra: Partial<FakeMessage>) => {
+  const api = fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox, extra)] } });
+  const pdf = fakePdfReader();
+  return { read: await readMessage(api, 1, pdf), api, pdf };
+};
+
+test("reads the text of PDF attachments, by type or by name, and no other files", async () => {
+  const mime = {
+    contentType: "multipart/mixed",
+    parts: [
+      { contentType: "text/plain", body: "See attached" },
+      { contentType: "application/pdf", name: "Rechnung", partName: "1.2", size: 10 },
+      { contentType: "application/octet-stream", name: "offer.PDF", partName: "1.3", size: 10 },
+      { contentType: "image/png", name: "photo.pdf.png", partName: "1.4", size: 10 },
+      { contentType: "text/csv", name: "table.csv", partName: "1.5", size: 10 },
+    ],
+  };
+  const api = fakeApi({ folders: [inbox], messages: { INBOX: [header(1, inbox, { mime })] } });
+  const pdf = { text: (_: Uint8Array, __: number) => Promise.resolve("radon regard") };
+  const files = cell<readonly (readonly [number, string])[]>([]);
+  const spied = {
+    ...api,
+    messages: {
+      ...api.messages,
+      getAttachmentFile: (id: number, partName: string) => {
+        files.update((list) => [...list, [id, partName]]);
+        return Promise.resolve(new Blob(["%PDF"]));
+      },
+    },
+  };
+  const read = await readMessage(spied, 1, pdf);
+  assert.deepEqual(files.get(), [
+    [1, "1.2"],
+    [1, "1.3"],
+  ]);
+  assert.deepEqual(read.files, [
+    { name: "Rechnung", text: "radon regard" },
+    { name: "offer.PDF", text: "radon regard" },
+  ]);
+  assert.equal(read.text, "See attached");
+});
+
+test("PDF attachments too large, past the first few, or without text are left out", async () => {
+  const big = "x".repeat(MAX_PDF_BYTES + 1);
+  const names = ["big.pdf", "scan.pdf", ...Array.from({ length: MAX_PDFS_PER_MESSAGE }, (_, i) => `${i}.pdf`)];
+  const files = { "big.pdf": big, "scan.pdf": "", "0.pdf": "zero", "1.pdf": "one", "2.pdf": "two" };
+  const { read, api } = await withPdfs({ body: "hi", attachments: names, files });
+  assert.deepEqual(
+    api.fileRequests.map(([, part]) => part),
+    ["1.3", "1.4", "1.5"],
+    "the big one is not downloaded; only the first few are",
+  );
+  assert.deepEqual(read.files, [
+    { name: "0.pdf", text: "zero" },
+    { name: "1.pdf", text: "one" },
+  ]);
+  assert.deepEqual(read.attachments, names);
+});
+
+test("without a PDF reader, or with no PDF attached, nothing is downloaded", async () => {
+  const api = fakeApi({
+    folders: [inbox],
+    messages: { INBOX: [header(1, inbox, { attachments: ["a.pdf"], files: { "a.pdf": "radon" } })] },
+  });
+  assert.equal((await readMessage(api, 1)).files, undefined);
+  assert.deepEqual(api.fileRequests, []);
+  const { read, api: other } = await withPdfs({ body: "hi", attachments: ["a.txt"], files: { "a.txt": "x" } });
+  assert.equal(read.files, undefined);
+  assert.deepEqual(other.fileRequests, []);
+});
+
+test("the PDFs of an encrypted message are not read", async () => {
+  const { read, api } = await withPdfs({ encrypted: true, attachments: ["a.pdf"], files: { "a.pdf": "radon" } });
+  assert.equal(read.encrypted, true);
+  assert.deepEqual(api.fileRequests, []);
 });

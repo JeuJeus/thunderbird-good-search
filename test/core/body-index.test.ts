@@ -233,6 +233,23 @@ test("a snapshot, stored and restored, answers like the index it was taken of, a
   assert.deepEqual(docsOf(restored, restored.match({ value: "zeb" })), ["e"]);
 });
 
+test("documents added as stale are found, and read again until replaced; the snapshot keeps the mark", () => {
+  const index = createBodyIndex();
+  index.addAll([
+    ["a", tokenize("radon"), ["x.pdf"], true],
+    ["b", tokenize("radon"), ["y.pdf"]],
+  ]);
+  assert.deepEqual(docsOf(index, index.match({ value: "radon" })), ["a", "b"]);
+  assert.equal(index.isStale("a"), true);
+  assert.equal(index.isStale("b"), false);
+  const restored = createBodyIndex();
+  assert.equal(restored.restore(structuredClone(index.snapshot())), true);
+  assert.equal(restored.isStale("a"), true);
+  assert.equal(restored.isStale("b"), false);
+  restored.addAll([["a", tokenize("radon regard"), ["x.pdf"]]]);
+  assert.equal(restored.isStale("a"), false);
+});
+
 test("restore refuses what is no valid snapshot, and leaves the index as it was", () => {
   const index = indexOf({ a: "radon" });
   const good = createBodyIndex();
@@ -245,7 +262,8 @@ test("restore refuses what is no valid snapshot, and leaves the index as it was"
     { ...valid, packed: [0, 0] },
     { ...valid, packed: Uint32Array.of(0, 7) },
     { ...valid, starts: Uint32Array.of(0, 2) },
-    { ...valid, keys: ["x", "x"], attached: Int8Array.of(-1, -1) },
+    { ...valid, keys: ["x", "x"], attached: Int8Array.of(-1, -1), stale: Uint8Array.of(0, 0) },
+    { ...valid, stale: undefined },
   ];
   for (const snapshot of broken) assert.equal(index.restore(snapshot), false, JSON.stringify(snapshot));
   assert.deepEqual(docsOf(index, index.match({ value: "radon" })), ["a"]);

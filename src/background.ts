@@ -8,6 +8,7 @@ import { cell } from "./core/cell.ts";
 import { SETTINGS_KEY, normalizeSettings, sameExclusions, isSearched, isTextRead } from "./core/settings.ts";
 import { createIndexService } from "./background/service.ts";
 import { createBodyService } from "./background/body-service.ts";
+import { createPdfReader, spawnPdfWorker } from "./background/pdf-text.ts";
 import { createSearchEndpoint, STATUS_THROTTLE_MS } from "./background/endpoint.ts";
 import { createIdbStore, createSessionMarker } from "./background/store.ts";
 import { openMessage, parseOpenRequest, messageExists, type OpenRequest } from "./background/open.ts";
@@ -50,6 +51,7 @@ const bodies = createBodyService({
   store,
   headers: service,
   readsText: (record) => isTextRead(settings.get(), record),
+  pdf: createPdfReader({ spawn: spawnPdfWorker(api.runtime.getURL) }),
 });
 const bodiesStarted = ready.then(() => bodies.start());
 

@@ -4,6 +4,11 @@ import { fold, foldOrigins, unfoldPositions, isWordChar } from "./normalize.ts";
 import { bodyWords, wildcardTester, WORD, type QueryWord, type WildWord } from "./body-index.ts";
 import type { Highlighted } from "./display.ts";
 
+/** A snippet of a message's text; `file` names the attachment it is from, if it is from one. */
+export interface Snippet extends Highlighted {
+  readonly file?: string;
+}
+
 const CONTEXT_BEFORE = 40;
 const ELLIPSIS = "…";
 

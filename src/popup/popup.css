@@ -201,6 +201,15 @@ header {
   font-size: 12px;
   font-style: italic;
 }
+.snippet-file {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
 .flag {
   color: #e8a200;
 }

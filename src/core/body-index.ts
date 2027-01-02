@@ -8,6 +8,8 @@
 // finds it too (see bodyWords).
 // It also knows which documents have attachments, for `has:attachment`:
 // texts stored before that was recorded count as unknown until read again.
+// Texts stored by an older way of reading may be marked stale: they are read
+// again, but found meanwhile (see isStale).
 // The words of attachment names count as words of the text, so `contract.pdf`
 // finds the message it is attached to.
 //
@@ -117,8 +119,16 @@ export const COMPACT_AFTER = 10_000;
 /** The documents matching a term: indexed by document number, 1 for a match. */
 export type DocumentSet = Readonly<Uint8Array | Uint16Array>;
 
-/** A document to add: its key, its tokens (from tokenize()), the names of its attachments (missing: unknown). */
-export type IndexEntry = readonly [key: string, tokens: readonly string[], attachments?: readonly string[]];
+/**
+ * A document to add: its key, its tokens (from tokenize()), the names of its
+ * attachments (missing: unknown), and whether it is to be read again.
+ */
+export type IndexEntry = readonly [
+  key: string,
+  tokens: readonly string[],
+  attachments?: readonly string[],
+  stale?: boolean,
+];
 
 export interface BodyIndex {
   /** Changes whenever the documents change; cached matches are only valid for one version. */
@@ -130,7 +140,7 @@ export interface BodyIndex {
   readonly docOf: (key: string) => number;
   /** Whether document number `doc` has attachments: true, false, or undefined if unknown. */
   readonly hasAttachments: (doc: number) => boolean | undefined;
-  /** Whether `key` was stored before attachments were recorded, so it should be read again. */
+  /** Whether `key` should be read again: stored before attachments were recorded, or added as stale. */
   readonly isStale: (key: string) => boolean;
   /** Add or replace documents. */
   readonly addAll: (entries: readonly IndexEntry[]) => void;
@@ -153,19 +163,20 @@ export interface BodyIndex {
 /**
  * Bumped when the snapshot's layout or its words change: older snapshots are
  * then rebuilt from the stored words. 2: ß spelled out as "ss", and the words
- * of attachment names added.
+ * of attachment names added. 3: documents marked stale.
  */
-export const SNAPSHOT_FORMAT = 2;
+export const SNAPSHOT_FORMAT = 3;
 
 /**
  * The index as stored: structured-clonable, so IndexedDB takes it as it is.
  * Documents and tokens by number; `keys` is null for removed documents, and
- * `attached` is 1, 0 or -1 (unknown) per document.
+ * `attached` is 1, 0 or -1 (unknown) per document, `stale` 1 for a stale one.
  */
 export interface BodySnapshot {
   readonly format: typeof SNAPSHOT_FORMAT;
   readonly keys: readonly (string | null)[];
   readonly attached: Int8Array;
+  readonly stale: Uint8Array;
   /** The tokens, joined by spaces: they are runs of letters and digits. */
   readonly tokens: string;
   readonly starts: Uint32Array;
@@ -175,15 +186,19 @@ export interface BodySnapshot {
 const isKeyList = (keys: unknown): keys is readonly (string | null)[] =>
   Array.isArray(keys) && keys.every((key) => key === null || typeof key === "string");
 
+/** Whether `value` is a typed array of `type` holding one entry per document. */
+const isPerDocument = (value: unknown, type: typeof Int8Array | typeof Uint8Array, documents: number): boolean =>
+  value instanceof type && value.length === documents;
+
 /** Whether a stored value has the shape of a snapshot; fits() checks that its parts agree. */
 const isSnapshot = (value: unknown): value is BodySnapshot => {
   if (typeof value !== "object" || value === null) return false;
-  const { format, keys, attached, tokens, starts, packed } = value as Readonly<Record<string, unknown>>;
+  const { format, keys, attached, stale, tokens, starts, packed } = value as Readonly<Record<string, unknown>>;
   return (
     format === SNAPSHOT_FORMAT &&
     isKeyList(keys) &&
-    attached instanceof Int8Array &&
-    attached.length === keys.length &&
+    isPerDocument(attached, Int8Array, keys.length) &&
+    isPerDocument(stale, Uint8Array, keys.length) &&
     typeof tokens === "string" &&
     starts instanceof Uint32Array &&
     packed instanceof Uint32Array
@@ -228,6 +243,7 @@ export const createBodyIndex = ({
   const keys: (string | null)[] = [];
   const docs = new Map<string, number>();
   const attached: (boolean | undefined)[] = [];
+  const stale: boolean[] = [];
   let removed = 0;
   let version = 0;
   let matchCache = new Map<string, DocumentSet | null>();
@@ -244,6 +260,7 @@ export const createBodyIndex = ({
     if (doc === undefined) return false;
     keys[doc] = null;
     attached[doc] = undefined;
+    stale[doc] = false;
     docs.delete(key);
     removed++;
     return true;
@@ -258,11 +275,13 @@ export const createBodyIndex = ({
       renumbered[doc] = next;
       keys[next] = key;
       attached[next] = attached[doc];
+      stale[next] = stale[doc] ?? false;
       docs.set(key, next);
       next++;
     }
     keys.length = next;
     attached.length = next;
+    stale.length = next;
     return renumbered;
   };
 
@@ -475,11 +494,12 @@ export const createBodyIndex = ({
    * Add one document: number it, and add it to the postings of each of its tokens
    * and of the words of its attachments' names.
    */
-  const addDocument = ([key, words, attachments]: IndexEntry): void => {
+  const addDocument = ([key, words, attachments, isStale = false]: IndexEntry): void => {
     forget(key);
     const doc = keys.length;
     keys.push(key);
     attached[doc] = attachments ? attachments.length > 0 : undefined;
+    stale[doc] = isStale;
     docs.set(key, doc);
     const indexed = documentWords(words, attachments);
     for (const word of indexed) {
@@ -505,7 +525,7 @@ export const createBodyIndex = ({
     hasAttachments: (doc) => attached[doc],
     isStale: (key) => {
       const doc = docs.get(key);
-      return doc !== undefined && attached[doc] === undefined;
+      return doc !== undefined && (attached[doc] === undefined || stale[doc] === true);
     },
 
     addAll(entries) {
@@ -537,6 +557,7 @@ export const createBodyIndex = ({
           if (has === undefined) return ATTACHED_CODE.unknown;
           return has ? ATTACHED_CODE.yes : ATTACHED_CODE.no;
         }),
+        stale: Uint8Array.from(keys, (_, doc) => (stale[doc] ? 1 : 0)),
         tokens: tokens.join(" "),
         starts,
         packed,
@@ -555,12 +576,14 @@ export const createBodyIndex = ({
       }
       keys.length = 0;
       attached.length = 0;
+      stale.length = 0;
       docs.clear();
       removed = 0;
       for (const [doc, key] of snapshot.keys.entries()) {
         keys.push(key);
         const code = snapshot.attached[doc];
         attached.push(code === ATTACHED_CODE.unknown || key === null ? undefined : code === ATTACHED_CODE.yes);
+        stale.push(key !== null && snapshot.stale[doc] === 1);
         if (key === null) removed++;
         else docs.set(key, doc);
       }

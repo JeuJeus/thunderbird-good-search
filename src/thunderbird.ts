@@ -53,6 +53,10 @@ export interface MessagePart {
   readonly body?: string;
   readonly headers?: Readonly<Record<string, readonly string[]>>;
   readonly parts?: readonly MessagePart[];
+  /** Where the part sits in the message, e.g. "1.2": what getAttachmentFile takes. */
+  readonly partName?: string;
+  /** Its size in bytes, as Thunderbird reports it. */
+  readonly size?: number;
   /** On the root part: "none", "skipped", "success" or "fail". */
   readonly decryptionStatus?: string;
 }
@@ -143,6 +147,7 @@ export interface Messenger {
     readonly query: (query: { readonly folderId?: string; readonly headerMessageId?: string }) => Promise<MessageList>;
     readonly get: (messageId: number) => Promise<MessageHeader | null>;
     readonly getFull: (messageId: number, options?: { readonly decrypt?: boolean }) => Promise<MessagePart>;
+    readonly getAttachmentFile: (messageId: number, partName: string) => Promise<Blob>;
     readonly tags: {
       readonly list: () => Promise<readonly MessageTag[]>;
       readonly onCreated: Listenable<() => void | Promise<void>>;

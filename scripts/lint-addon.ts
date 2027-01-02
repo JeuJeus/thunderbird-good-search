@@ -4,7 +4,8 @@
 // runs on every upload. Fails on any error or warning, except two kinds that
 // come from the linter checking against Firefox: "invalid permission" for
 // Thunderbird's own permissions, and keys unsupported by Firefox for Android,
-// where Thunderbird add-ons never run.
+// where Thunderbird add-ons never run. Warnings in vendor/ are about libraries
+// shipped unchanged from their releases (pdf.js), which reviewers check against them.
 
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -39,6 +40,8 @@ const isThunderbirdPermission = ({ code, message }: Message): boolean =>
 const isFirefoxOnly = (message: Message): boolean =>
   isThunderbirdPermission(message) || ANDROID_WARNINGS.has(message.code);
 
+const isVendored = ({ file }: Message): boolean => file?.startsWith("vendor/") ?? false;
+
 const describe = (kind: string, { code, message, file }: Message): string =>
   `${kind} ${code}: ${message}${file ? ` (${file})` : ""}`;
 
@@ -51,7 +54,9 @@ if (run.error) throw run.error;
 const report = JSON.parse(run.stdout) as Report;
 const problems = [
   ...report.errors.map((message) => describe("error", message)),
-  ...report.warnings.filter((message) => !isFirefoxOnly(message)).map((message) => describe("warning", message)),
+  ...report.warnings
+    .filter((message) => !isFirefoxOnly(message) && !isVendored(message))
+    .map((message) => describe("warning", message)),
 ];
 const lines = [
   ...report.notices.map((message) => describe("notice", message)),

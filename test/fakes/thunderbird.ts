@@ -47,6 +47,8 @@ export interface FakeMessage extends MessageHeader {
   readonly body?: string;
   /** The file names of its attachments. */
   readonly attachments?: readonly string[];
+  /** What getAttachmentFile serves for an attachment, by its file name; "" for the others. */
+  readonly files?: Readonly<Record<string, string>>;
   /** getFull fails for it. */
   readonly unreadable?: boolean;
   /** It is decrypted like Thunderbird does, unless asked not to. */
@@ -83,6 +85,9 @@ const ENCRYPTED: MessagePart = {
   ],
 };
 
+/** The part name of attachment `i` in the tree mimeOf() builds. */
+const attachmentPart = (i: number): string => `1.${i + 2}`;
+
 /** The MIME tree of a message built from its text `parts` (or `body`) and its `attachments`. */
 const mimeOf = (message: FakeMessage): MessagePart => {
   const texts =
@@ -92,9 +97,11 @@ const mimeOf = (message: FakeMessage): MessagePart => {
     ...(message.encrypted ? { decryptionStatus: "success" } : {}),
     parts: [
       ...texts.map(({ contentType, content }) => ({ contentType, body: content })),
-      ...(message.attachments ?? []).map((name) => ({
+      ...(message.attachments ?? []).map((name, i) => ({
         contentType: "application/octet-stream",
         name,
+        partName: attachmentPart(i),
+        size: (message.files?.[name] ?? "").length,
         headers: { "content-disposition": ["attachment"] },
       })),
     ],
@@ -106,6 +113,8 @@ type FakeMessenger = Pick<Messenger, "folders" | "messages" | "messengerUtilitie
 export interface FakeApi {
   readonly listed: readonly string[];
   readonly textRequests: readonly number[];
+  /** The attachments downloaded: [message id, part name]. */
+  readonly fileRequests: readonly (readonly [number, string])[];
   readonly paginate: (items: readonly MessageHeader[]) => MessageList;
   readonly messengerUtilities: FakeMessenger["messengerUtilities"];
   readonly folders: Omit<FakeMessenger["folders"], "onCreated" | "onRenamed" | "onMoved" | "onDeleted"> & {
@@ -174,6 +183,14 @@ export const fakeApi = ({
     if (message.encrypted && options.decrypt === false) return Promise.resolve(ENCRYPTED);
     return Promise.resolve(message.mime ?? mimeOf(message));
   };
+  const fileRequests: (readonly [number, string])[] = [];
+  const getAttachmentFile = (id: number, partName: string): Promise<Blob> => {
+    fileRequests.push([id, partName]);
+    const message = byId().get(id);
+    const name = message?.attachments?.find((_, i) => attachmentPart(i) === partName);
+    if (!message || name === undefined) return Promise.reject(new Error(`no part ${partName} in message ${id}`));
+    return Promise.resolve(new Blob([message.files?.[name] ?? ""]));
+  };
 
   const listed: string[] = [];
   return {
@@ -185,6 +202,7 @@ export const fakeApi = ({
     },
     listed,
     textRequests,
+    fileRequests,
     messengerUtilities: {
       convertToPlainText: (html) => Promise.resolve(html.replace(/<[^>]*>/g, " ").trim()),
     },
@@ -213,6 +231,7 @@ export const fakeApi = ({
         ),
       get: (id) => Promise.resolve(byId().get(id) ?? null),
       getFull,
+      getAttachmentFile,
       tags: { list: () => Promise.resolve([]), onCreated: event(), onUpdated: event(), onDeleted: event() },
       onNewMailReceived: event(),
       onCopied: event(),
