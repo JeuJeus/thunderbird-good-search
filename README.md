@@ -8,7 +8,7 @@
 [![Code style: Prettier](https://img.shields.io/badge/code_style-Prettier-f7b93e?logo=prettier&logoColor=white)](https://prettier.io)
 [![Linted with ESLint](https://img.shields.io/badge/linted_with-ESLint-4b32c3?logo=eslint&logoColor=white)](eslint.config.ts)
 
-Search in most modern apps works as you type. Thunderbird searches by exact keywords, in a separate tab, and only after you're done typing. Good Search builds a local full-text index of every account and folder, so each keystroke returns ranked, typo-tolerant matches in about 5–40 ms, even on 100k messages.
+Thunderbird's search matches exact words only, and searches across folders only in a separate tab, after you press Enter. Good Search indexes every account locally and shows ranked, typo-tolerant results as you type: about 5–40 ms per key, even on 100k messages.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/demo-dark.gif" />
