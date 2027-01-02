@@ -2,7 +2,7 @@
 //
 // Keep build/ up to date while developing: compile src/ with `tsc --watch`,
 // and copy the static files (manifest, pages, styles, icons) whenever they
-// change. Load build/manifest.json as a temporary add-on; after a change,
+// change, and pdf.js from node_modules once, as scripts/build.sh does. Load build/manifest.json as a temporary add-on; after a change,
 // click Reload in Thunderbird's Debug Add-ons page.
 
 import { spawn } from "node:child_process";
@@ -13,9 +13,12 @@ const root = join(import.meta.dirname, "..");
 const src = join(root, "src");
 const build = join(root, "build");
 
-/** Everything in src/ that is not TypeScript ships as it is. */
+/** Everything in src/ that is not TypeScript (or types for it) ships as it is. */
 const isStatic = (path: string): boolean =>
-  !path.endsWith(".ts") && !path.split(/[\\/]/).some((part) => part.startsWith("."));
+  !path.endsWith(".ts") && !path.endsWith(".d.mts") && !path.split(/[\\/]/).some((part) => part.startsWith("."));
+
+/** pdf.js, unchanged from its npm release, to read PDF attachments (src/background/pdf-text.ts). */
+const PDFJS_FILES: readonly string[] = ["build/pdf.min.mjs", "build/pdf.worker.min.mjs", "LICENSE"];
 
 /** Copy one static file to build/, or remove it there if it is gone from src/. */
 const sync = (path: string): void => {
@@ -32,6 +35,13 @@ const sync = (path: string): void => {
 
 rmSync(build, { force: true, recursive: true });
 cpSync(src, build, { recursive: true, filter: (path) => path === src || isStatic(relative(src, path)) });
+mkdirSync(join(build, "vendor", "pdfjs"), { recursive: true });
+for (const file of PDFJS_FILES) {
+  cpSync(
+    join(root, "node_modules", "pdfjs-dist", file),
+    join(build, "vendor", "pdfjs", file.split("/").at(-1) ?? file),
+  );
+}
 
 watch(src, { recursive: true }, (_event, path) => {
   if (path && isStatic(path)) sync(path);
