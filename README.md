@@ -100,6 +100,12 @@ Thunderbird = its Quick Filter, Search Messages and global search together.
 | Bulk actions on results | ❌            | ✅              | ✅                 | ❌            | ✅                   | ✅             | ✅             |
 | Fully local             | ✅            | ✅              | ✅                 | ✅            | ✅                   | ❌             | ❌             |
 
+Why some ❌ stay that way (one job, done well: search):
+
+- **`OR`:** adds complexity to the query language and ranking for little gain.
+- **Office text:** won't do: far more formats and quirks than PDF, each another parser for untrusted files (complexity, attack surface, dependencies).
+- **Bulk actions:** kept out on purpose (KISS). Use Thunderbird's own search for them.
+
 ## How it works
 
 - The background script crawls every message's headers into an in-memory index and follows Thunderbird's change events.
